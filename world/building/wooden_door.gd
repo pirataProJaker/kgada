@@ -25,8 +25,13 @@ var door_slab: StaticBody3D
 var mesh_instance: MeshInstance3D
 var collision_shape: CollisionShape3D
 
+static var _door_mesh_cache: Dictionary = {}
+static var _door_mat_cache: Dictionary = {}
+const DOOR_SLAB_SCRIPT := preload("res://world/city/door_slab.gd")
+
 func _ready() -> void:
 	_setup_door_geometry()
+	set_physics_process(false)
 
 func _setup_door_geometry() -> void:
 	# 1. Hinge (Pivote en el marco izquierdo x = -w/2)
@@ -43,9 +48,7 @@ func _setup_door_geometry() -> void:
 	if door_slab == null:
 		door_slab = StaticBody3D.new()
 		door_slab.name = "DoorSlab"
-		var slab_script = load("res://world/city/door_slab.gd")
-		if slab_script:
-			door_slab.set_script(slab_script)
+		door_slab.set_script(DOOR_SLAB_SCRIPT)
 		hinge.add_child(door_slab)
 
 	door_slab.position = Vector3(door_width * 0.5, door_height * 0.5, 0.0)
@@ -62,24 +65,31 @@ func _setup_door_geometry() -> void:
 	elif collision_shape.shape is BoxShape3D:
 		collision_shape.shape.size = Vector3(door_width, door_height, door_thickness)
 
-	# 4. Malla texturizada con mapeo UV 0..1 en caras frontal y trasera
-	var door_mesh := _generate_door_mesh(door_width, door_height, door_thickness)
+	# 4. Malla texturizada compartida + material compartido por estilo
+	var mesh_key := "%d_%d_%d" % [roundi(door_width * 100.0), roundi(door_height * 100.0), roundi(door_thickness * 100.0)]
+	var door_mesh: ArrayMesh = _door_mesh_cache.get(mesh_key, null)
+	if door_mesh == null:
+		door_mesh = _generate_door_mesh(door_width, door_height, door_thickness)
+		_door_mesh_cache[mesh_key] = door_mesh
 
-	var mat := StandardMaterial3D.new()
-	var tex: Texture2D
-	var path := "res://assets/building/doors/door_%d.png" % door_style
-	if not ResourceLoader.exists(path):
-		path = "res://assets/building/wood_door.png"
-	if ResourceLoader.exists(path):
-		tex = load(path)
-	if tex == null:
-		var img := Image.new()
-		if img.load(path) == OK:
-			tex = ImageTexture.create_from_image(img)
-	mat.albedo_texture = tex
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.roughness = 0.85
+	var mat: StandardMaterial3D = _door_mat_cache.get(door_style, null)
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		var tex: Texture2D
+		var path := "res://assets/building/doors/door_%d.png" % door_style
+		if not ResourceLoader.exists(path):
+			path = "res://assets/building/wood_door.png"
+		if ResourceLoader.exists(path):
+			tex = load(path)
+		if tex == null:
+			var img := Image.new()
+			if img.load(path) == OK:
+				tex = ImageTexture.create_from_image(img)
+		mat.albedo_texture = tex
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.roughness = 0.85
+		_door_mat_cache[door_style] = mat
 
 	mesh_instance = door_slab.get_node_or_null("MeshInstance3D")
 	if mesh_instance == null:
@@ -91,16 +101,24 @@ func _setup_door_geometry() -> void:
 	else:
 		mesh_instance.mesh = door_mesh
 		mesh_instance.material_override = mat
+	mesh_instance.visibility_range_end = 95.0
+	mesh_instance.visibility_range_end_margin = 10.0
+	mesh_instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 
 func _physics_process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
 	if hinge == null:
+		set_physics_process(false)
 		return
 	if absf(_target_angle - _current_angle) > 0.05:
 		var step := clampf(_target_angle - _current_angle, -angular_speed * delta, angular_speed * delta)
 		_current_angle += step
 		hinge.rotation_degrees.y = _current_angle
+	else:
+		_current_angle = _target_angle
+		hinge.rotation_degrees.y = _current_angle
+		set_physics_process(false)
 
 ## Punto de interacción al presionar [E] (ver InteractController)
 func interact(interactor: Node = null) -> void:
@@ -119,6 +137,7 @@ func toggle_door(interactor: Node = null) -> void:
 		_target_angle = open_angle_deg * open_sign
 	else:
 		_target_angle = 0.0
+	set_physics_process(true)
 
 static func _generate_door_mesh(w: float, h: float, d: float) -> ArrayMesh:
 	var st := SurfaceTool.new()

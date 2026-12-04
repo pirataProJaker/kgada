@@ -1,4 +1,5 @@
 extends Node3D
+class_name ChunkManager
 ## Streaming de chunks de terreno (Fase 1.5): genera/descarga chunks segun la
 ## posicion del jugador local, en vez de un unico chunk fijo. Cada chunk es
 ## deterministico (mismo seed + coordenadas -> mismo terreno), asi que en
@@ -16,6 +17,7 @@ const VIEW_DISTANCE_CHUNKS := 3 # radio en chunks alrededor del jugador (7x7 = 4
 const DEFAULT_WORLD_SEED := 1
 
 const PSX_SHADER := preload("res://shaders/psx_vertex_snap.gdshader")
+const TERRAIN_GRASS_TEX_PATH := "res://assets/textures/terrain/RG Retro Textures Nature FREE/128px/24 bit colour/grass_1.png"
 
 const LOW_COLOR := Color(0.3, 0.5, 0.25)
 const MID_COLOR := Color(0.45, 0.43, 0.4)
@@ -84,6 +86,8 @@ var _last_player_chunk := Vector2i(999999, 999999) # fuerza la primera carga
 # alejarse lo suficiente para necesitar esos chunks). _city_inner_radius
 # <= 0.0 significa "sin ciudad registrada todavia" - generate_chunk() en
 # Rust interpreta eso como "sin aplanado", terreno 100% natural.
+@export var city_spawner_path: NodePath
+var _city_spawner = null
 var _city_center := Vector2.ZERO
 var _city_inner_radius := 0.0
 var _city_outer_radius := 0.0
@@ -112,6 +116,7 @@ var _bush_attach_queue: Array[Dictionary] = []
 var _rose_attach_queue: Array[Dictionary] = []
 var _chunk_vegetation_data: Dictionary = {} # Vector2i -> Dictionary (tree, bush, rose, grass y flower requests precalculados)
 var _chunk_has_trees: Dictionary = {} # Vector2i -> bool
+var _chunk_city_trees_injected: Dictionary = {} # Vector2i -> bool
 var _chunk_has_bushes: Dictionary = {} # Vector2i -> bool
 var _chunk_has_roses: Dictionary = {} # Vector2i -> bool
 var _chunk_has_grass: Dictionary = {} # Vector2i -> bool
@@ -147,6 +152,24 @@ static func get_biome_type(wx: float, wz: float) -> int:
 		return BiomeType.FOREST_TRANSITION
 
 
+## Calcula la altura final de la superficie de terreno teniendo en cuenta el aplanado de ciudad.
+## Sincronizado exactamente con la fórmula de Marching Cubes en rust_core/src/terrain.rs.
+static func compute_flattened_surface_height(raw_height: float, wx: float, wz: float, c_center: Vector2, c_inner: float, c_outer: float, c_flat: float) -> float:
+	if c_inner <= 0.0:
+		return raw_height
+	var dx := wx - c_center.x
+	var dz := wz - c_center.y
+	var dist := sqrt(dx * dx + dz * dz)
+	if dist <= c_inner:
+		return c_flat
+	elif c_outer <= c_inner or dist >= c_outer:
+		return raw_height
+	else:
+		var t := (dist - c_inner) / (c_outer - c_inner)
+		var factor := 1.0 - (t * t * (3.0 - 2.0 * t))
+		return raw_height * (1.0 - factor) + c_flat * factor
+
+
 func _get_grass_mesh() -> Mesh:
 	if _grass_mesh_cache == null:
 		_grass_mesh_cache = PSXGrass.create_mesh(0.38)
@@ -173,6 +196,10 @@ func _get_flower_material() -> ShaderMaterial:
 
 
 func _ready() -> void:
+	if _city_spawner == null and has_node(city_spawner_path):
+		_city_spawner = get_node(city_spawner_path)
+	elif _city_spawner == null:
+		_city_spawner = get_node_or_null("../CityWorldSpawner")
 	_init_shared_terrain_material()
 	ProceduralTreeMaterials.preload_all_materials()
 	_pregenerate_tree_archetypes()
@@ -184,6 +211,19 @@ func _ready() -> void:
 
 	_load_vegetation_scenes()
 	_create_safety_floor()
+
+	var sm = get_node_or_null("/root/SettingsManager")
+	if sm != null and sm.has_signal("view_distance_changed"):
+		if not sm.view_distance_changed.is_connected(_on_view_distance_changed):
+			sm.view_distance_changed.connect(_on_view_distance_changed)
+
+
+func _on_view_distance_changed(_new_dist: int) -> void:
+	if _heightfield_mode or _local_player == null or _generator == null:
+		return
+	var player_chunk := _world_to_chunk_coord(_local_player.global_position)
+	_last_player_chunk = player_chunk
+	_update_chunks(player_chunk)
 
 
 func _pregenerate_rose_archetypes() -> void:
@@ -214,11 +254,20 @@ func _init_shared_terrain_material() -> void:
 	_shared_terrain_material.set_shader_parameter("gradient_mid_height", GRADIENT_MID_HEIGHT)
 	_shared_terrain_material.set_shader_parameter("gradient_high_height", GRADIENT_HIGH_HEIGHT)
 
-	# Terreno retro PSX con píxeles pequeños y pasto exclusivamente verde
+	# Terreno retro PSX con textura de pasto real (`grass_1.png`) + biomas y pendientes
 	_shared_terrain_material.set_shader_parameter("use_pixel_terrain", true)
 	_shared_terrain_material.set_shader_parameter("pixel_size", TERRAIN_PIXEL_SIZE)
 	_shared_terrain_material.set_shader_parameter("use_vertex_dirt", false)
 	_shared_terrain_material.set_shader_parameter("use_procedural_biomes", true)
+	var grass_tex: Texture2D = load(TERRAIN_GRASS_TEX_PATH) as Texture2D
+	if grass_tex == null and FileAccess.file_exists(TERRAIN_GRASS_TEX_PATH):
+		var img := Image.load_from_file(ProjectSettings.globalize_path(TERRAIN_GRASS_TEX_PATH))
+		if img != null and not img.is_empty():
+			grass_tex = ImageTexture.create_from_image(img)
+	if grass_tex != null:
+		_shared_terrain_material.set_shader_parameter("use_grass_texture", true)
+		_shared_terrain_material.set_shader_parameter("grass_texture", grass_tex)
+		_shared_terrain_material.set_shader_parameter("grass_texture_scale", 0.35)
 	_shared_terrain_material.set_shader_parameter("grass_g1", Color(0.10, 0.24, 0.08, 1.0))
 	_shared_terrain_material.set_shader_parameter("grass_g2", Color(0.14, 0.32, 0.11, 1.0))
 	_shared_terrain_material.set_shader_parameter("grass_g3", Color(0.19, 0.42, 0.14, 1.0))
@@ -245,7 +294,7 @@ func _pregenerate_tree_archetypes() -> void:
 		use_low_spec = sm.is_low_spec_foliage()
 	
 	var mode: int = ProceduralTreeGenerator.FoliageMode.LOW_SPEC_TRIANGLE if use_low_spec else ProceduralTreeGenerator.FoliageMode.STANDARD
-	var species := ["classic_oak", "pine_boreal", "alnus_acuminata", "autumn_birch", "weeping_willow", "dead_tree"]
+	var species := ["classic_oak", "pine_boreal", "alnus_acuminata", "autumn_birch", "weeping_willow", "dead_tree", "shrub_sapling"]
 	
 	var t0 := Time.get_ticks_msec()
 	for p_id in species:
@@ -444,6 +493,10 @@ func set_city_flatten_zone(center: Vector2, inner_radius: float, outer_radius: f
 	_city_flat_height = flat_height
 
 
+func set_city_spawner(spawner) -> void:
+	_city_spawner = spawner
+
+
 ## API publica: altura NATURAL del terreno (sin aplanado de ciudad) en un
 ## punto del mundo - usada por CityWorldSpawner para decidir a que altura
 ## poner la plataforma plana de la ciudad, para que combine con el terreno
@@ -512,7 +565,7 @@ func _world_to_chunk_coord(world_pos: Vector3) -> Vector2i:
 func _get_view_distance() -> int:
 	var sm = get_node_or_null("/root/SettingsManager")
 	if sm and sm.has_method("get_view_distance"):
-		return clampi(int(sm.get_view_distance()), 1, 4)
+		return clampi(int(sm.get_view_distance()), 1, 8)
 	return VIEW_DISTANCE_CHUNKS
 
 
@@ -771,14 +824,33 @@ func _load_chunk(coord: Vector2i) -> void:
 	# closure, en vez de leer _city_* directo dentro de _generate_chunk_data_threaded
 	# (que corre en un hilo de fondo) - evita cualquier ambiguedad sobre acceso
 	# a campos del script entre hilos, igual que ya se hacia con origin_x/origin_z.
-	var city_center := _city_center
-	var city_inner_radius := _city_inner_radius
-	var city_outer_radius := _city_outer_radius
-	var city_flat_height := _city_flat_height
+	var city_center := Vector2.ZERO
+	var city_inner_radius := 0.0
+	var city_outer_radius := 0.0
+	var city_flat_height := 0.0
+
+	if _city_spawner != null:
+		var chunk_center_x := origin_x + CHUNK_WORLD_SIZE * 0.5
+		var chunk_center_z := origin_z + CHUNK_WORLD_SIZE * 0.5
+		var s_info: Dictionary = _city_spawner.get_settlement_near(chunk_center_x, chunk_center_z)
+		if not s_info.is_empty() and float(s_info.get("inner_radius", 0.0)) > 0.0:
+			city_center = s_info.get("center", Vector2.ZERO)
+			city_inner_radius = s_info.get("inner_radius", 0.0)
+			city_outer_radius = s_info.get("outer_radius", 0.0)
+			city_flat_height = s_info.get("flat_height", 0.0)
+	elif _city_inner_radius > 0.0:
+		city_center = _city_center
+		city_inner_radius = _city_inner_radius
+		city_outer_radius = _city_outer_radius
+		city_flat_height = _city_flat_height
+
+	var city_tree_requests: Array = []
+	if _city_spawner != null and _city_spawner.has_city_trees_for_chunk(coord):
+		city_tree_requests = _city_spawner.get_city_trees_for_chunk(coord)
 
 	var task_id := WorkerThreadPool.add_task(
 		func() -> void: _generate_chunk_data_threaded(
-			coord, origin_x, origin_z, world_seed, city_center, city_inner_radius, city_outer_radius, city_flat_height
+			coord, origin_x, origin_z, world_seed, city_center, city_inner_radius, city_outer_radius, city_flat_height, city_tree_requests
 		),
 		false # prioridad normal para no saturar los 8 núcleos ni congelar el hilo principal
 	)
@@ -797,7 +869,8 @@ func _generate_chunk_data_threaded(
 	city_center: Vector2,
 	city_inner_radius: float,
 	city_outer_radius: float,
-	city_flat_height: float
+	city_flat_height: float,
+	city_tree_requests: Array = []
 ) -> void:
 	var data: Dictionary = _generator.generate_chunk(
 		CHUNK_RESOLUTION, VOXEL_SIZE, world_seed, origin_x, origin_z,
@@ -810,6 +883,10 @@ func _generate_chunk_data_threaded(
 	var center_biome := get_biome_noise(chunk_center_x, chunk_center_z)
 	var biome_type := get_biome_type(chunk_center_x, chunk_center_z)
 	data["biome_type"] = biome_type
+
+	var get_surface_h := func(world_x: float, world_z: float) -> float:
+		var raw: float = _generator.sample_height(world_seed, world_x, world_z)
+		return compute_flattened_surface_height(raw, world_x, world_z, city_center, city_inner_radius, city_outer_radius, city_flat_height)
 
 	# Precalcular posicion, altura y orientacion de arboles en este MISMO hilo de fondo
 	var rng := RandomNumberGenerator.new()
@@ -867,15 +944,15 @@ func _generate_chunk_data_threaded(
 			if too_close:
 				continue
 
-			var h: float = _generator.sample_height(world_seed, wx, wz)
+			var h: float = get_surface_h.call(wx, wz)
 			if h > VEGETATION_MAX_HEIGHT or h < 3.0:
 				continue
 
 			var eps := 0.5
-			var hl: float = _generator.sample_height(world_seed, wx - eps, wz)
-			var hr: float = _generator.sample_height(world_seed, wx + eps, wz)
-			var hd: float = _generator.sample_height(world_seed, wx, wz - eps)
-			var hu: float = _generator.sample_height(world_seed, wx, wz + eps)
+			var hl: float = get_surface_h.call(wx - eps, wz)
+			var hr: float = get_surface_h.call(wx + eps, wz)
+			var hd: float = get_surface_h.call(wx, wz - eps)
+			var hu: float = get_surface_h.call(wx, wz + eps)
 			var normal := Vector3(hl - hr, 2.0 * eps, hd - hu).normalized()
 			if normal.dot(Vector3.UP) < VEGETATION_MIN_SLOPE_DOT:
 				continue
@@ -933,6 +1010,22 @@ func _generate_chunk_data_threaded(
 				"tilt_z": tilt_z
 			})
 
+	# Si la ciudad tiene árboles procedurales para este chunk (camellones, patios, lotes),
+	# se inyectan a la lista de árboles del chunk para que se carguen/descarguen con él:
+	if not city_tree_requests.is_empty():
+		for treq in city_tree_requests:
+			var s_val: float = float(treq.get("scale", 1.0))
+			tree_requests.append({
+				"profile_id": treq.get("profile_id", "classic_oak"),
+				"seed": hash(treq.get("pos", Vector3.ZERO)),
+				"pos": treq.get("pos", Vector3.ZERO),
+				"rot_y": float(treq.get("rotation_y", 0.0)),
+				"scale_3d": Vector3(s_val, s_val, s_val),
+				"tilt_x": 0.0,
+				"tilt_z": 0.0,
+				"is_city_tree": true
+			})
+
 	data["tree_requests"] = tree_requests
 
 	# Precalcular instancias de césped FBX (PSX_Grass) en este hilo de fondo (0 ms en hilo principal)
@@ -958,15 +1051,15 @@ func _generate_chunk_data_threaded(
 				if cdx * cdx + cdz * cdz <= city_inner_radius * city_inner_radius:
 					continue
 
-			var h: float = _generator.sample_height(world_seed, wx, wz)
+			var h: float = get_surface_h.call(wx, wz)
 			if h > VEGETATION_MAX_HEIGHT or h < 3.0:
 				continue
 
 			var eps := 0.5
-			var hl: float = _generator.sample_height(world_seed, wx - eps, wz)
-			var hr: float = _generator.sample_height(world_seed, wx + eps, wz)
-			var hd: float = _generator.sample_height(world_seed, wx, wz - eps)
-			var hu: float = _generator.sample_height(world_seed, wx, wz + eps)
+			var hl: float = get_surface_h.call(wx - eps, wz)
+			var hr: float = get_surface_h.call(wx + eps, wz)
+			var hd: float = get_surface_h.call(wx, wz - eps)
+			var hu: float = get_surface_h.call(wx, wz + eps)
 			var normal := Vector3(hl - hr, 2.0 * eps, hd - hu).normalized()
 			if normal.dot(Vector3.UP) < 0.65:
 				continue
@@ -1020,15 +1113,15 @@ func _generate_chunk_data_threaded(
 			if under_tree:
 				continue
 
-			var h: float = _generator.sample_height(world_seed, wx, wz)
+			var h: float = get_surface_h.call(wx, wz)
 			if h > VEGETATION_MAX_HEIGHT or h < 3.0:
 				continue
 
 			var eps := 0.5
-			var hl: float = _generator.sample_height(world_seed, wx - eps, wz)
-			var hr: float = _generator.sample_height(world_seed, wx + eps, wz)
-			var hd: float = _generator.sample_height(world_seed, wx, wz - eps)
-			var hu: float = _generator.sample_height(world_seed, wx, wz + eps)
+			var hl: float = get_surface_h.call(wx - eps, wz)
+			var hr: float = get_surface_h.call(wx + eps, wz)
+			var hd: float = get_surface_h.call(wx, wz - eps)
+			var hu: float = get_surface_h.call(wx, wz + eps)
 			var normal := Vector3(hl - hr, 2.0 * eps, hd - hu).normalized()
 			if normal.dot(Vector3.UP) < 0.70:
 				continue
@@ -1088,15 +1181,15 @@ func _generate_chunk_data_threaded(
 			if under_tree:
 				continue
 
-			var h: float = _generator.sample_height(world_seed, wx, wz)
+			var h: float = get_surface_h.call(wx, wz)
 			if h > VEGETATION_MAX_HEIGHT or h < 3.0:
 				continue
 
 			var eps := 0.5
-			var hl: float = _generator.sample_height(world_seed, wx - eps, wz)
-			var hr: float = _generator.sample_height(world_seed, wx + eps, wz)
-			var hd: float = _generator.sample_height(world_seed, wx, wz - eps)
-			var hu: float = _generator.sample_height(world_seed, wx, wz + eps)
+			var hl: float = get_surface_h.call(wx - eps, wz)
+			var hr: float = get_surface_h.call(wx + eps, wz)
+			var hd: float = get_surface_h.call(wx, wz - eps)
+			var hu: float = get_surface_h.call(wx, wz + eps)
 			var normal := Vector3(hl - hr, 2.0 * eps, hd - hu).normalized()
 			if normal.dot(Vector3.UP) < 0.70:
 				continue
@@ -1130,15 +1223,15 @@ func _generate_chunk_data_threaded(
 				if dx * dx + dz * dz <= city_inner_radius * city_inner_radius:
 					continue
 			
-			var h: float = _generator.sample_height(world_seed, wx, wz)
+			var h: float = get_surface_h.call(wx, wz)
 			if h > VEGETATION_MAX_HEIGHT:
 				continue
 			
 			var eps := 0.5
-			var hl: float = _generator.sample_height(world_seed, wx - eps, wz)
-			var hr: float = _generator.sample_height(world_seed, wx + eps, wz)
-			var hd: float = _generator.sample_height(world_seed, wx, wz - eps)
-			var hu: float = _generator.sample_height(world_seed, wx, wz + eps)
+			var hl: float = get_surface_h.call(wx - eps, wz)
+			var hr: float = get_surface_h.call(wx + eps, wz)
+			var hd: float = get_surface_h.call(wx, wz - eps)
+			var hu: float = get_surface_h.call(wx, wz + eps)
 			var normal := Vector3(hl - hr, 2.0 * eps, hd - hu).normalized()
 			if normal.dot(Vector3.UP) < VEGETATION_MIN_SLOPE_DOT:
 				continue
@@ -1209,6 +1302,8 @@ func _finish_chunk(coord: Vector2i, data: Dictionary) -> void:
 	
 	_ready_chunks[coord] = true
 	_scatter_vegetation(coord, origin_x, origin_z, mesh_instance, data)
+	if _city_spawner != null:
+		_city_spawner.on_chunk_loaded(coord, mesh_instance)
 
 
 func _build_chunk_mesh(coord: Vector2i, data: Dictionary) -> MeshInstance3D:
@@ -1339,6 +1434,52 @@ func _spawn_chunk_trees(coord: Vector2i, parent: Node3D, data: Dictionary) -> in
 	var tree_requests: Array = data.get("tree_requests", [])
 	if tree_requests.is_empty():
 		return 0
+	var count := _queue_tree_requests_for_parent(parent, tree_requests)
+	for treq in tree_requests:
+		if treq.get("is_city_tree", false):
+			_chunk_city_trees_injected[coord] = true
+			break
+	return count
+
+
+## Permite que CityWorldSpawner inyecte árboles urbanos de un chunk si la ciudad
+## terminó de prepararse progresivamente después de que el chunk de terreno ya cargó.
+func enqueue_city_trees(coord: Vector2i, city_trees: Array) -> void:
+	if not enable_trees or city_trees.is_empty():
+		return
+	if _chunk_city_trees_injected.has(coord):
+		return
+	var parent: Node3D = _loaded_chunks.get(coord, null) as Node3D
+	if parent == null or not is_instance_valid(parent):
+		return
+	var center: Vector2i = _world_to_chunk_coord(_local_player.global_position) if _local_player != null else _last_player_chunk
+	var dist := maxi(abs(coord.x - center.x), abs(coord.y - center.y))
+	if dist > 2:
+		return
+	_chunk_city_trees_injected[coord] = true
+	var formatted: Array[Dictionary] = []
+	for treq in city_trees:
+		var s_val: float = float(treq.get("scale", 1.0))
+		formatted.append({
+			"profile_id": treq.get("profile_id", "classic_oak"),
+			"seed": hash(treq.get("pos", Vector3.ZERO)),
+			"pos": treq.get("pos", Vector3.ZERO),
+			"rot_y": float(treq.get("rotation_y", 0.0)),
+			"scale_3d": Vector3(s_val, s_val, s_val),
+			"tilt_x": 0.0,
+			"tilt_z": 0.0,
+			"is_city_tree": true
+		})
+	if _chunk_vegetation_data.has(coord):
+		var v_data: Dictionary = _chunk_vegetation_data[coord]
+		var existing: Array = v_data.get("tree_requests", [])
+		existing.append_array(formatted)
+		v_data["tree_requests"] = existing
+	_chunk_has_trees[coord] = true
+	_queue_tree_requests_for_parent(parent, formatted)
+
+
+func _queue_tree_requests_for_parent(parent: Node3D, tree_requests: Array) -> int:
 	var parent_ref: WeakRef = weakref(parent)
 	var generated_trees: Array[Dictionary] = []
 	for req: Dictionary in tree_requests:
@@ -1353,8 +1494,9 @@ func _spawn_chunk_trees(coord: Vector2i, parent: Node3D, data: Dictionary) -> in
 			"req": req,
 			"res": res
 		})
-	_tree_attach_queue.append_array(generated_trees)
-	return tree_requests.size()
+	if not generated_trees.is_empty():
+		_tree_attach_queue.append_array(generated_trees)
+	return generated_trees.size()
 
 
 func _spawn_chunk_bushes(coord: Vector2i, parent: Node3D, data: Dictionary) -> int:
@@ -1470,6 +1612,8 @@ func _spawn_chunk_flowers(coord: Vector2i, parent: Node3D, data: Dictionary) -> 
 
 
 func _is_inside_city_zone(world_x: float, world_z: float) -> bool:
+	if _city_spawner != null:
+		return _city_spawner.is_inside_city_zone(world_x, world_z)
 	if _city_inner_radius <= 0.0:
 		return false
 	var dx := world_x - _city_center.x
@@ -1704,12 +1848,15 @@ func _compute_world_aabb(node: Node) -> AABB:
 
 
 func _unload_chunk(coord: Vector2i) -> void:
+	if _city_spawner != null:
+		_city_spawner.on_chunk_unloaded(coord)
 	var mesh_instance: MeshInstance3D = _loaded_chunks[coord]
 	mesh_instance.queue_free()
 	_loaded_chunks.erase(coord)
 	_ready_chunks.erase(coord)
 	_chunk_vegetation_data.erase(coord)
 	_chunk_has_trees.erase(coord)
+	_chunk_city_trees_injected.erase(coord)
 	_chunk_has_bushes.erase(coord)
 	_chunk_has_grass.erase(coord)
 	_chunk_has_flowers.erase(coord)

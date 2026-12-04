@@ -22,6 +22,7 @@ const MAP_PLAYTEST_PATH := "user://map_editor_playtest.json"
 @onready var dog_spawner: DogSpawner = $DogSpawner
 @onready var city_spawner: CityWorldSpawner = $CityWorldSpawner
 @onready var zombie_population_manager: Node3D = $ZombiePopulationManager
+@onready var fauna_population_manager: FaunaPopulationManager = $FaunaPopulationManager
 @onready var construction_manager: Node3D = $ConstructionManager
 
 var _autosave_timer := 0.0
@@ -46,6 +47,7 @@ func _ready() -> void:
 	# semilla decide un punto fijo del mundo).
 	if _playtest_document == null:
 		city_spawner.spawn(_world_seed)
+		chunk_manager.set_city_spawner(city_spawner)
 
 	var player: Node3D = get_node_or_null("1")
 	if player == null:
@@ -55,6 +57,8 @@ func _ready() -> void:
 	chunk_manager.set_local_player(player)
 	await _spawn_player_safely(player)
 	dog_spawner.spawn_around(player.global_position.x, player.global_position.z)
+	if fauna_population_manager != null:
+		fauna_population_manager.spawn_around(player.global_position, _world_seed, player)
 
 	get_tree().root.close_requested.connect(func() -> void: _save_player_state(player))
 
@@ -89,11 +93,12 @@ func _schedule_screenshot_and_exit() -> void:
 		cam.look_at(rpos + Vector3(0.0, 0.45, 0.0), Vector3.UP)
 		await get_tree().create_timer(0.6).timeout
 
-	if vp:
+	if vp and vp.get_texture() != null:
 		var img := vp.get_texture().get_image()
-		var save_path := "C:/Users/Eduardo Contreras/.gemini/antigravity-ide/brain/79db2cc8-f315-455f-b908-b6920dd6fb96/world_test_roses_and_grass.png"
-		img.save_png(save_path)
-		print("[world_test] Screenshot capturado exitosamente en: ", save_path)
+		if img != null:
+			var save_path := "C:/Users/Eduardo Contreras/.gemini/antigravity-ide/brain/79db2cc8-f315-455f-b908-b6920dd6fb96/world_test_roses_and_grass.png"
+			img.save_png(save_path)
+			print("[world_test] Screenshot capturado exitosamente en: ", save_path)
 	get_tree().quit(0)
 
 
@@ -154,8 +159,9 @@ func _spawn_player_safely(player: Node3D) -> void:
 		await get_tree().process_frame
 		waited_frames += 1
 
-	# Un frame de fisica extra para que la colision recien creada ya este
-	# activa en el espacio fisico antes de lanzar el raycast.
+	# Esperar dos frames de física para asegurar que la colisión del terreno esté
+	# completamente registrada en el servidor de física antes de lanzar el raycast.
+	await get_tree().physics_frame
 	await get_tree().physics_frame
 
 	# Con guardado: buscar el suelo arrancando justo encima de la posicion
@@ -173,13 +179,15 @@ func _spawn_player_safely(player: Node3D) -> void:
 func _find_safe_ground_y(x: float, z: float, start_height: float) -> float:
 	var space_state := get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(
-		Vector3(x, start_height, z), Vector3(x, -20.0, z)
+		Vector3(x, start_height, z), Vector3(x, -200.0, z)
 	)
 	var result := space_state.intersect_ray(query)
 	if result.has("position"):
 		return result["position"].y + SPAWN_GROUND_MARGIN
 
-	push_warning("[world_test] No se detecto suelo en el punto de spawn - usando altura por defecto.")
+	push_warning("[world_test] No se detecto suelo por raycast en el punto de spawn - usando altura de terreno calculada.")
+	if chunk_manager != null and chunk_manager.has_method("sample_terrain_height"):
+		return chunk_manager.sample_terrain_height(x, z) + SPAWN_GROUND_MARGIN
 	return DEFAULT_SPAWN.y
 
 

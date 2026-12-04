@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
 
-// Array de texturas de calcomanías (desgaste, grafitis, humedad, grietas, etc.)
-uniform sampler2DArray decal_array : source_color, filter_linear_mipmap;
+// Array de texturas de calcomanías (desgaste, grafitis, humedad, grietas, etc. sin suavizado)
+uniform sampler2DArray decal_array : source_color, filter_nearest;
 uniform float alpha_threshold : hint_range(0.0, 1.0) = 0.05;
 uniform float roughness_val : hint_range(0.0, 1.0) = 0.95;
 uniform float specular_val : hint_range(0.0, 1.0) = 0.04;

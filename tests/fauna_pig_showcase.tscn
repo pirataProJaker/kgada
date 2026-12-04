@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://btgr41b06e25p"]
+
+[ext_resource type="Script" uid="uid://cc0aimxln76um" path="res://tests/fauna_pig_showcase.gd" id="1_showcase"]
+
+[node name="FaunaPigShowcase" type="Node3D" unique_id=673302761]
+script = ExtResource("1_showcase")

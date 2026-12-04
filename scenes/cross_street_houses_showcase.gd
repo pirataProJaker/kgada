@@ -17,11 +17,14 @@ extends Node3D
 const ProceduralTree = preload("res://world/procedural_trees/procedural_tree.gd")
 const ElectricMeterScript = preload("res://world/electricity/electric_meter.gd")
 const ElectricServicePillarScript = preload("res://world/electricity/electric_service_pillar.gd")
+const ElectricSwitchLeverScript = preload("res://world/electricity/electric_switch_lever.gd")
+const ElectricServicePillarRecipeScript = preload("res://world/object_engine/recipes/electric_service_pillar_recipe.gd")
 const WallDecalSystem = preload("res://world/city/wall_decal_system.gd")
 const CityTextureManager = preload("res://world/city/city_texture_manager.gd")
 const WindowGrilleSystem = preload("res://world/building/window_grille_system.gd")
 const DiningSetScript = preload("res://world/furniture/dining_set.gd")
 const FurnitureTextureManagerScript = preload("res://world/furniture/furniture_texture_manager.gd")
+const ObjectEngineScript = preload("res://world/object_engine/object_engine.gd")
 const FurnitureMultiMeshSystemScript = preload("res://world/furniture/furniture_multimesh_system.gd")
 const ApplianceRefrigeratorScript = preload("res://world/furniture/appliance_refrigerator.gd")
 const ApplianceStoveScript = preload("res://world/furniture/appliance_stove.gd")
@@ -29,6 +32,7 @@ const ApplianceMicrowaveScript = preload("res://world/furniture/appliance_microw
 const KitchenCabinetScript = preload("res://world/furniture/kitchen_cabinet.gd")
 const HouseFurniturePlannerScript = preload("res://world/furniture/house_furniture_planner.gd")
 const StairModuleScript = preload("res://world/building/stair_module.gd")
+const StairRecipeScript = preload("res://world/object_engine/recipes/stair_recipe.gd")
 const CommercialPropsBuilder = preload("res://world/building/commercial_props_builder.gd")
 
 ## Texturas exteriores de fachada para paredes de afuera (archivos *_ext.png)
@@ -530,7 +534,7 @@ func regenerate_houses() -> void:
 	CityTextureManager.ensure_initialized()
 	FurnitureTextureManagerScript.ensure_initialized()
 
-	var neighborhood_furniture := FurnitureMultiMeshSystemScript.new()
+	var neighborhood_furniture := ObjectEngineScript.new()
 	neighborhood_furniture.name = "NeighborhoodFurniture"
 	_houses_root.add_child(neighborhood_furniture)
 
@@ -708,58 +712,17 @@ func regenerate_houses() -> void:
 			if grilles:
 				house_node.add_child(grilles)
 
-		# 5e. Módulo de Escalera Normalizada (para casas de 2 pisos con núcleo procedural)
+		# 5e. Módulo de Escalera Normalizada vía ObjectEngine (+0 Draw Calls, conserva rampas convexas)
 		if res.has("stair"):
-			var s_data: Dictionary = res["stair"]
-			var stair_node := StairModuleScript.new()
-			stair_node.name = "HouseStair"
-			var s_type: int = s_data.get("type", 0)
-			var s_ori: int = s_data.get("orientation", 0)
-			var s_x: float = float(s_data.get("x", 0.0))
-			var s_z: float = float(s_data.get("z", 0.0))
-			var s_w: float = float(s_data.get("width", 1.0))
-			var s_l: float = float(s_data.get("length", 3.0))
-
-			stair_node.stair_type = s_type
-			stair_node.orientation = s_ori
-			stair_node.stair_width = 0.88 if zone_type != 2 else 0.95
-			stair_node.straight_length = s_l
-			stair_node.target_height = 3.40 if zone_type == 2 else 2.80
-			stair_node.material_style = StairModuleScript.MaterialStyle.DARK_OAK if zone_type == 2 else StairModuleScript.MaterialStyle.WOOD
-			stair_node.railing_left = true
-			stair_node.railing_right = true
-			stair_node.add_upper_guardrails = true
-
-			# Detección de muros exteriores colindantes para aplicar retranqueo (inset) anti-z-fighting:
-			# Los muros exteriores miden 0.20m de grosor. El inset de 0.12m separa la escalera para que
-			# jamás atraviese la fachada exterior de la vivienda.
-			var b_f1: PackedByteArray = res.get("room_map_floor1", PackedByteArray())
-			var grid_w: int = int(w)
-			var grid_d: int = int(d)
-			var ix: int = int(s_x)
-			var iz: int = int(s_z)
-
-			var ext_west: bool = (ix == 0) or (not b_f1.is_empty() and ix > 0 and b_f1[iz * grid_w + (ix - 1)] == 0)
-			var ext_east: bool = (ix + int(s_w) >= grid_w) or (not b_f1.is_empty() and ix + int(s_w) < grid_w and b_f1[iz * grid_w + (ix + int(s_w))] == 0)
-			var ext_north: bool = (iz == 0) or (not b_f1.is_empty() and iz > 0 and b_f1[(iz - 1) * grid_w + ix] == 0)
-			var ext_south: bool = (iz + int(s_l) >= grid_d) or (not b_f1.is_empty() and iz + int(s_l) < grid_d and b_f1[(iz + int(s_l)) * grid_w + ix] == 0)
-
-			var inset_offset: float = 0.12
-			var inset_x: float = (inset_offset if ext_west else (-inset_offset if ext_east else 0.0))
-			var inset_z: float = (inset_offset if ext_north else (-inset_offset if ext_south else 0.0))
-
-			var sx: float = 0.0
-			var sz: float = 0.0
-			if s_type == StairModuleScript.StairType.L_SHAPE:
-				# La huella en L de 2x2m está centrada en (0, 0)
-				sx = s_x + 1.0 - float(w) * 0.5 + inset_x
-				sz = s_z + 1.0 - float(d) * 0.5 + inset_z
-			else:
-				sx = s_x + s_w * 0.5 - float(w) * 0.5 + inset_x
-				sz = s_z - float(d) * 0.5 + (inset_z if ext_north else 0.0)
-
-			stair_node.position = Vector3(sx, 0.0, sz)
-			house_node.add_child(stair_node)
+			var stair_house_t := Transform3D(Basis(Vector3.UP, rot_y), house_node.position)
+			StairRecipeScript.build_from_house_result(
+				neighborhood_furniture.get_builder(),
+				stair_house_t,
+				res,
+				float(w),
+				float(d),
+				zone_type
+			)
 
 		# 6. Árbol en patio trasero o jardín frontal vía ProceduralTree (Regla estricta: NO FBX)
 		if zone_type == 0:
@@ -781,106 +744,33 @@ func regenerate_houses() -> void:
 			tree.scale = Vector3(0.85, 0.85, 0.85)
 			house_node.add_child(tree)
 
-		# 7. Mobiliario Interior Procedural: Habitaciones amuebladas según su función arquitectónica
+		# 7. Mobiliario Interior Procedural: Habitaciones amuebladas vía helper compartido (+0 Draw Calls)
 		var rooms_data: Array = res.get("rooms", [])
-		var house_basis := Basis(Vector3.UP, rot_y)
-		var floor_h: float = 3.40 if zone_type == 2 else 2.80
+		var house_t_world := Transform3D(Basis(Vector3.UP, rot_y), house_node.position)
+		HouseFurniturePlannerScript.populate_house_interior(
+			neighborhood_furniture.get_builder(),
+			res,
+			house_t_world,
+			float(w),
+			float(d),
+			zone_type,
+			house_seed
+		)
 
-		for r_dict in rooms_data:
-			var r_name: String = r_dict.get("name", "")
-			var r_floor: int = int(r_dict.get("floor", 1))
-			var floor_y_offset: float = 0.0 if r_floor == 1 else floor_h
-
-			if r_name == "Comedor" and r_floor == 1:
-				var dining_plan: Dictionary = HouseFurniturePlannerScript.plan_dining_set(res, r_dict, float(w), float(d))
-				var local_pos: Vector3 = dining_plan["position"]
-				local_pos.y += floor_y_offset
-				var dining_global_pos := house_node.position + house_basis * local_pos
-				var dining_rot_basis := house_basis * Basis(Vector3.UP, float(dining_plan["rotation_y"]))
-				var dining_t := Transform3D(dining_rot_basis, dining_global_pos)
-				var finish_choice: int = int((house_seed ^ (house_seed >> 3)) & 0x7FFFFFFF) % 4
-				neighborhood_furniture.add_dining_set(dining_t, finish_choice, 4)
-
-			elif r_name == "Cocina" and r_floor == 1:
-				var kitchen_items: Array[Dictionary] = HouseFurniturePlannerScript.plan_kitchen_furniture(res, r_dict, float(w), float(d))
-				for item in kitchen_items:
-					var scr = item["script"]
-					var lpos: Vector3 = item["position"]
-					lpos.y += floor_y_offset
-					var item_global_pos := house_node.position + house_basis * lpos
-					var item_rot_basis := house_basis * Basis(Vector3.UP, float(item["rotation_y"]))
-					var item_t := Transform3D(item_rot_basis, item_global_pos)
-					neighborhood_furniture.add_furniture_by_script(scr, item_t, item)
-
-			elif r_name == "Sala":
-				var living_items: Array[Dictionary] = HouseFurniturePlannerScript.plan_living_room_furniture(res, r_dict, float(w), float(d), house_seed)
-				for item in living_items:
-					var scr = item["script"]
-					var lpos: Vector3 = item["position"]
-					lpos.y += floor_y_offset
-					var item_global_pos := house_node.position + house_basis * lpos
-					var item_rot_basis := house_basis * Basis(Vector3.UP, float(item["rotation_y"]))
-					var item_t := Transform3D(item_rot_basis, item_global_pos)
-					neighborhood_furniture.add_furniture_by_script(scr, item_t, item)
-
-			elif r_name == "Lavandería":
-				var laundry_items: Array[Dictionary] = HouseFurniturePlannerScript.plan_laundry_furniture(res, r_dict, float(w), float(d))
-				for item in laundry_items:
-					var scr = item["script"]
-					var lpos: Vector3 = item["position"]
-					lpos.y += floor_y_offset
-					var item_global_pos := house_node.position + house_basis * lpos
-					var item_rot_basis := house_basis * Basis(Vector3.UP, float(item["rotation_y"]))
-					var item_t := Transform3D(item_rot_basis, item_global_pos)
-					neighborhood_furniture.add_furniture_by_script(scr, item_t, item)
-
-			elif r_name == "Baño":
-				var bathroom_items: Array[Dictionary] = HouseFurniturePlannerScript.plan_bathroom_furniture(res, r_dict, float(w), float(d), house_seed)
-				for item in bathroom_items:
-					var scr = item["script"]
-					var lpos: Vector3 = item["position"]
-					lpos.y += floor_y_offset
-					var item_global_pos := house_node.position + house_basis * lpos
-					var item_rot_basis := house_basis * Basis(Vector3.UP, float(item["rotation_y"]))
-					var item_t := Transform3D(item_rot_basis, item_global_pos)
-					neighborhood_furniture.add_furniture_by_script(scr, item_t, item)
-
-			elif r_name == "Recámara":
-				var bedroom_items: Array[Dictionary] = HouseFurniturePlannerScript.plan_bedroom_furniture(res, r_dict, float(w), float(d), house_seed)
-				for item in bedroom_items:
-					var scr = item["script"]
-					var lpos: Vector3 = item["position"]
-					lpos.y += floor_y_offset
-					var item_global_pos := house_node.position + house_basis * lpos
-					var item_rot_basis := house_basis * Basis(Vector3.UP, float(item["rotation_y"]))
-					var item_t := Transform3D(item_rot_basis, item_global_pos)
-					neighborhood_furniture.add_furniture_by_script(scr, item_t, item)
-
-			elif r_name == "Estudio/Biblioteca":
-				var studio_items: Array[Dictionary] = HouseFurniturePlannerScript.plan_studio_furniture(res, r_dict, float(w), float(d), house_seed)
-				for item in studio_items:
-					var scr = item["script"]
-					var lpos: Vector3 = item["position"]
-					lpos.y += floor_y_offset
-					var item_global_pos := house_node.position + house_basis * lpos
-					var item_rot_basis := house_basis * Basis(Vector3.UP, float(item["rotation_y"]))
-					var item_t := Transform3D(item_rot_basis, item_global_pos)
-					neighborhood_furniture.add_furniture_by_script(scr, item_t, item)
-
-		# 8. Infraestructura Comercial OTXO (Tótem, Letrero de Fachada, Estacionamiento, Bolardos, etc.)
+		# 8. Infraestructura Comercial OTXO (Tótem, Letrero de Fachada, Estacionamiento, Bolardos; interior vía ObjectEngine)
 		var comm_data: Dictionary = res.get("commercial", {})
 		if not comm_data.is_empty():
-			CommercialPropsBuilder.build_all_commercial_elements(house_node, comm_data, rooms_data, float(w), float(d))
+			CommercialPropsBuilder.build_all_commercial_elements(house_node, comm_data, rooms_data, float(w), float(d), false)
 
 		_houses_root.add_child(house_node)
 
-	neighborhood_furniture.build(true)
-	_setup_electrical_infrastructure()
+	_setup_electrical_infrastructure(neighborhood_furniture)
+	neighborhood_furniture.commit()
 	_update_stats_ui()
 
 
-## Configura la infraestructura de acometida eléctrica (Medidores CFE, Mufas y Pilares con Switches)
-func _setup_electrical_infrastructure() -> void:
+## Configura la infraestructura de acometida eléctrica (Medidores CFE, Mufas y Pilares vía ObjectEngine + Palanca Física)
+func _setup_electrical_infrastructure(obj_engine: ObjectEngine = null) -> void:
 	if _electrical_root != null:
 		_electrical_root.queue_free()
 
@@ -888,39 +778,42 @@ func _setup_electrical_infrastructure() -> void:
 	_electrical_root.name = "ElectricalInfrastructure"
 	add_child(_electrical_root)
 
+	var owns_engine := (obj_engine == null)
+	var target_engine: ObjectEngine = obj_engine
+	if owns_engine:
+		target_engine = ObjectEngineScript.new()
+		target_engine.name = "ElectricalObjectEngine"
+		_electrical_root.add_child(target_engine)
+
+	var builder := target_engine.get_builder()
+
 	# =========================================================================
 	# REGLA 1 & 2 DEL USUARIO (INFONAVIT NE):
 	# 1) Las mufas NO deben salir a la banqueta. Están a la orilla del lote,
 	#    pero completamente dentro del terreno (Z <= -7.0), sin invadir la banqueta.
-	#    Con Z = -7.24, el medidor queda en Z = -7.002 (justo al ras del predio).
 	# 2) Las mufas compartidas atienden a pares de casas contiguas (Casa 1-2, Casa 3-4).
-	#    - Casa 1 y Casa 2 comparten la Mufa 1 en su lindero común (X = 14.0).
-	#    - Casa 2 NO comparte con Casa 3 (ya tiene su medidor en el Pilar 1).
-	#    - En X = 21.0 (entre Casa 2 y Casa 3) NO HAY MUFA.
-	#    - Casa 3 y Casa 4 comparten la Mufa 2 en su lindero común (X = 28.0).
 	# =========================================================================
-	# Pilar 1: Entre Infonavit Lote 1 y Lote 2 en X = 14.0, Z = -7.24 (a la orilla del lote)
-	var pillar_ne_1 := ElectricServicePillarScript.new()
-	pillar_ne_1.name = "Pillar_NE_Shared_1_2"
-	pillar_ne_1.pillar_mode = ElectricServicePillarScript.PillarMode.SHARED_DUAL
-	pillar_ne_1.house_id_top = "NE_Infonavit_Lote1"
-	pillar_ne_1.house_id_bottom = "NE_Infonavit_Lote2"
-	pillar_ne_1.position = Vector3(14.0, 0.16, -7.24)
-	pillar_ne_1.rotation.y = 0.0 # Carátulas hacia el sur (+Z, viendo hacia la calle)
-	_electrical_root.add_child(pillar_ne_1)
+	var ne_1_t := Transform3D(Basis.IDENTITY, Vector3(14.0, 0.16, -7.24))
+	var ne_1_params := {
+		"pillar_mode": ElectricServicePillarRecipeScript.PillarMode.SHARED_DUAL,
+		"house_id_top": "NE_Infonavit_Lote1",
+		"house_id_bottom": "NE_Infonavit_Lote2",
+		"meter_id_top": "CFE-NE-1A",
+		"meter_id_bottom": "CFE-NE-1B"
+	}
+	ElectricServicePillarRecipeScript.build(builder, ne_1_t, ne_1_params)
+	_spawn_switch_levers(ElectricServicePillarRecipeScript.get_switch_lever_specs(ne_1_t, ne_1_params), "NE_Shared_1_2")
 
-	# [Lindero X = 21.0 entre Lote 2 y Lote 3: SIN MUFA]
-	# Casa 2 ya tiene su medidor asignado en el Pilar 1.
-
-	# Pilar 2: Entre Infonavit Lote 3 y Lote 4 en X = 28.0, Z = -7.24 (a la orilla del lote)
-	var pillar_ne_2 := ElectricServicePillarScript.new()
-	pillar_ne_2.name = "Pillar_NE_Shared_3_4"
-	pillar_ne_2.pillar_mode = ElectricServicePillarScript.PillarMode.SHARED_DUAL
-	pillar_ne_2.house_id_top = "NE_Infonavit_Lote3"
-	pillar_ne_2.house_id_bottom = "NE_Infonavit_Lote4"
-	pillar_ne_2.position = Vector3(28.0, 0.16, -7.24)
-	pillar_ne_2.rotation.y = 0.0 # Carátulas hacia el sur (+Z, viendo hacia la calle)
-	_electrical_root.add_child(pillar_ne_2)
+	var ne_2_t := Transform3D(Basis.IDENTITY, Vector3(28.0, 0.16, -7.24))
+	var ne_2_params := {
+		"pillar_mode": ElectricServicePillarRecipeScript.PillarMode.SHARED_DUAL,
+		"house_id_top": "NE_Infonavit_Lote3",
+		"house_id_bottom": "NE_Infonavit_Lote4",
+		"meter_id_top": "CFE-NE-3A",
+		"meter_id_bottom": "CFE-NE-3B"
+	}
+	ElectricServicePillarRecipeScript.build(builder, ne_2_t, ne_2_params)
+	_spawn_switch_levers(ElectricServicePillarRecipeScript.get_switch_lever_specs(ne_2_t, ne_2_params), "NE_Shared_3_4")
 
 	# =========================================================================
 	# REGLA: Casa Vieja pegada a la banqueta (Colonia Vieja NW)
@@ -941,31 +834,44 @@ func _setup_electrical_infrastructure() -> void:
 		switch_pos = meter_plan["switch_world_pos"]
 		meter_rot = meter_plan["rotation_y"]
 
-	var embedded_meter := ElectricMeterScript.new()
-	embedded_meter.name = "Meter_NW_WallEmbedded"
-	embedded_meter.meter_id = "CFE-EMBED-NW01"
-	embedded_meter.assigned_house_id = "NW_ColoniaVieja_Lote1"
-	embedded_meter.installation_type = ElectricMeterScript.InstallationType.WALL_EMBEDDED
-	embedded_meter.position = meter_pos
-	embedded_meter.rotation.y = meter_rot
-	_electrical_root.add_child(embedded_meter)
-
-	# Switch de seguridad montado en fachada junto al medidor incrustado (garantizado en pared sólida)
-	embedded_meter.build_switch_box(_electrical_root, switch_pos, meter_rot)
+	var meter_basis := Basis(Vector3.UP, meter_rot)
+	var nw_t := Transform3D(meter_basis, meter_pos)
+	var nw_switch_t := Transform3D(meter_basis, switch_pos)
+	var nw_params := {
+		"pillar_mode": ElectricServicePillarRecipeScript.PillarMode.WALL_EMBEDDED,
+		"house_id_top": "NW_ColoniaVieja_Lote1",
+		"meter_id_top": "CFE-EMBED-NW01",
+		"switch_transform": nw_switch_t,
+		"include_wall_mufa": true
+	}
+	ElectricServicePillarRecipeScript.build(builder, nw_t, nw_params)
+	_spawn_switch_levers(ElectricServicePillarRecipeScript.get_switch_lever_specs(nw_t, nw_params), "NW_WallEmbedded")
 
 	# =========================================================================
 	# REGLA: Casa de ricos / aislada (Mansión Contemporánea Zona X SE)
 	# Mufa y pilar individual exclusivo para esa sola casa, en la orilla del lote.
-	# Banqueta en Z <= 7.0, lote en Z >= 7.0.
-	# Con Z = 7.24 (rotado 180°), el medidor queda en Z = 7.002 (sin invadir la banqueta).
 	# =========================================================================
-	var pillar_se := ElectricServicePillarScript.new()
-	pillar_se.name = "Pillar_SE_ZonaX_Mono"
-	pillar_se.pillar_mode = ElectricServicePillarScript.PillarMode.SINGLE_MONO
-	pillar_se.house_id_top = "SE_ZonaX_Mansion"
-	pillar_se.position = Vector3(7.5, 0.16, 7.24)
-	pillar_se.rotation.y = PI # Carátula hacia el norte (-Z, hacia la banqueta y calle)
-	_electrical_root.add_child(pillar_se)
+	var se_t := Transform3D(Basis(Vector3.UP, PI), Vector3(7.5, 0.16, 7.24))
+	var se_params := {
+		"pillar_mode": ElectricServicePillarRecipeScript.PillarMode.SINGLE_MONO,
+		"house_id_top": "SE_ZonaX_Mansion",
+		"meter_id_top": "CFE-SE-01"
+	}
+	ElectricServicePillarRecipeScript.build(builder, se_t, se_params)
+	_spawn_switch_levers(ElectricServicePillarRecipeScript.get_switch_lever_specs(se_t, se_params), "SE_ZonaX_Mono")
+
+	if owns_engine:
+		target_engine.commit()
+
+
+func _spawn_switch_levers(lever_specs: Array[Dictionary], prefix: String) -> void:
+	for spec in lever_specs:
+		var lever := ElectricSwitchLeverScript.new()
+		lever.name = "SwitchLever_%s_%s" % [prefix, str(spec.get("slot", "0"))]
+		lever.meter_id = str(spec.get("meter_id", "CFE-0000"))
+		lever.assigned_house_id = str(spec.get("house_id", ""))
+		lever.transform = spec.get("transform", Transform3D.IDENTITY)
+		_electrical_root.add_child(lever)
 
 
 func _add_lot_ground_marker(rect: Rect2, color: Color) -> void:
@@ -1102,11 +1008,13 @@ func _update_stats_ui() -> void:
 	var total_furn_count: int = furniture_sys.get_total_furniture_count() if furniture_sys != null and furniture_sys.has_method("get_total_furniture_count") else 0
 	var furn_dc: int = furniture_sys.get_active_multimesh_count() if furniture_sys != null and furniture_sys.has_method("get_active_multimesh_count") else 0
 	if furniture_sys != null:
-		var furn_col = furniture_sys.get_node_or_null("FurnitureCollision")
+		var furn_col = furniture_sys.get_node_or_null("ObjectEngine_ConsolidatedCollision")
+		if furn_col == null:
+			furn_col = furniture_sys.get_node_or_null("FurnitureCollision")
 		if furn_col is StaticBody3D:
 			total_collision_shapes += furn_col.get_child_count()
 
-	text += "Motor: Rust MultiMesh GPU | Cubos 3D: %d | Calcas: %d | Muebles GPU: %d en %d Draw Calls | Colisiones: %d" % [
+	text += "Motor: Rust + ObjectEngine GPU | Cubos 3D: %d | Calcas: %d | Muebles GPU: %d en %d Draw Calls | Colisiones: %d" % [
 		total_instances, total_decal_instances, total_furn_count, furn_dc, total_collision_shapes
 	]
 	_stats_label.text = text

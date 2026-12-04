@@ -13,7 +13,7 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specula
 //    Permite que una sola textura contenga logos, pantallas, rejillas y acabados lisos
 //    mapeados independientemente a cada primitiva sin romper el lote de Hardware Instancing.
 
-uniform sampler2DArray texture_array : source_color, filter_nearest_mipmap, repeat_enable;
+uniform sampler2DArray texture_array : source_color, filter_nearest, repeat_enable;
 uniform float uv_scale : hint_range(0.1, 10.0) = 1.0;
 uniform float default_roughness : hint_range(0.0, 1.0) = 0.75;
 uniform float default_metallic : hint_range(0.0, 1.0) = 0.0;
@@ -24,7 +24,7 @@ varying float v_metallic;
 varying vec4 v_uv_rect; // (min_x, min_y, size_x, size_y)
 
 void vertex() {
-	v_layer = int(round(COLOR.r * 255.0));
+	v_layer = int(round(COLOR.r * 255.0)) + int(round(COLOR.a * 255.0)) * 256;
 	v_roughness = COLOR.g > 0.001 ? COLOR.g : default_roughness;
 	v_metallic = COLOR.b;
 
@@ -50,7 +50,7 @@ void fragment() {
 		vec2 uv_max = v_uv_rect.xy + v_uv_rect.zw - half_texel;
 		mapped_uv = clamp(v_uv_rect.xy + local_uv * v_uv_rect.zw, uv_min, uv_max);
 	} else {
-		vec2 local_uv = fract(UV * uv_scale);
+		vec2 local_uv = fract(UV * v_uv_rect.zw * uv_scale);
 		mapped_uv = local_uv;
 	}
 

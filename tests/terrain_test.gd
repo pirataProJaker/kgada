@@ -31,7 +31,7 @@ func _ready() -> void:
 		return
 
 	var generator = ClassDB.instantiate("TerrainGenerator")
-	var data: Dictionary = generator.generate_chunk(CHUNK_RESOLUTION, VOXEL_SIZE, TERRAIN_SEED)
+	var data: Dictionary = generator.generate_chunk(CHUNK_RESOLUTION, VOXEL_SIZE, TERRAIN_SEED, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 	generator.free()
 
 	if data.is_empty():

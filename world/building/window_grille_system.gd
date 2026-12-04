@@ -28,6 +28,7 @@ const FINISH_COLORS: Array[Color] = [
 ## Caché de materiales generados para evitar trabajo redundante en GPU
 static var _material_cache: Dictionary = {} # hash_key -> StandardMaterial3D
 static var _unit_quad: QuadMesh = null
+static var _shared_grille_material: ShaderMaterial = null
 
 
 static func get_unit_quad() -> QuadMesh:
@@ -37,7 +38,142 @@ static func get_unit_quad() -> QuadMesh:
 	return _unit_quad
 
 
-## Genera y construye todas las protecciones de herrería de una casa
+static func _get_shared_grille_material() -> ShaderMaterial:
+	if _shared_grille_material != null:
+		return _shared_grille_material
+
+	var shader := Shader.new()
+	shader.code = """shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
+
+varying flat vec4 v_grille_data;
+varying vec4 v_color;
+
+void vertex() {
+	v_grille_data = INSTANCE_CUSTOM;
+	v_color = COLOR;
+}
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+void fragment() {
+	int style = int(round(v_grille_data.x));
+	float w_m = max(v_grille_data.y, 0.3);
+	float h_m = max(v_grille_data.z, 0.3);
+	float seed_val = v_grille_data.w;
+
+	float px = UV.x * w_m;
+	float py = UV.y * h_m;
+
+	float frame_t = 0.040;
+	bool hit = (px <= frame_t || px >= (w_m - frame_t) || py <= frame_t || py >= (h_m - frame_t));
+
+	if (!hit) {
+		if (style == 0) {
+			// HORIZONTAL_BARS
+			if (w_m >= 2.2) {
+				if (abs(px - w_m * 0.33) < 0.0175 || abs(px - w_m * 0.66) < 0.0175) {
+					hit = true;
+				}
+			} else if (w_m >= 1.2) {
+				if (abs(px - w_m * 0.5) < 0.0175) {
+					hit = true;
+				}
+			}
+			if (!hit) {
+				if (h_m >= 1.1) {
+					if (abs(py - h_m * 0.33) < 0.0175 || abs(py - h_m * 0.66) < 0.0175) {
+						hit = true;
+					}
+				} else if (abs(py - h_m * 0.5) < 0.0175) {
+					hit = true;
+				}
+			}
+			if (!hit) {
+				float num_bars = max(2.0, round((h_m - 0.08) / 0.11));
+				float step_y = (h_m - 0.08) / (num_bars + 1.0);
+				float rel_y = py - frame_t;
+				float idx = clamp(round(rel_y / step_y), 1.0, num_bars);
+				if (abs(rel_y - idx * step_y) < 0.0065) {
+					hit = true;
+				}
+			}
+		} else if (style == 1) {
+			// FLOATING_LOOPS
+			float num_loops = max(1.0, round((h_m - 0.10) / 0.28));
+			float step_y = (h_m - 0.08) / (num_loops + 1.0);
+			float rel_y = py - frame_t;
+			float idx = clamp(round(rel_y / step_y), 1.0, num_loops);
+			float cy = frame_t + idx * step_y;
+			float loop_half_h = min(0.08, step_y * 0.42);
+			float margin_x = min(0.10, w_m * 0.25);
+			float border = 0.030;
+
+			if (px >= margin_x && px <= (w_m - margin_x)) {
+				float dy = abs(py - cy);
+				if (dy <= loop_half_h) {
+					if (dy >= (loop_half_h - border) || px <= (margin_x + border) || px >= (w_m - margin_x - border)) {
+						hit = true;
+					}
+				}
+			} else if (abs(py - cy) < 0.015) {
+				hit = true;
+			}
+		} else if (style == 2) {
+			// GEOMETRIC_GRID
+			float num_h = max(2.0, round(h_m / 0.24) - 1.0);
+			float step_y = (h_m - 0.08) / (num_h + 1.0);
+			float rel_y = py - frame_t;
+			float row_idx = clamp(round(rel_y / step_y), 1.0, num_h);
+			if (abs(rel_y - row_idx * step_y) < 0.014) {
+				hit = true;
+			} else {
+				float row_band = clamp(floor(rel_y / step_y), 0.0, num_h);
+				float num_cols = max(2.0, round(w_m / 0.35));
+				float step_x = (w_m - 0.08) / (num_cols + 1.0);
+				float rel_x = px - frame_t;
+				float col_idx = clamp(round(rel_x / step_x), 1.0, num_cols);
+				if (abs(rel_x - col_idx * step_x) < 0.014) {
+					if (hash21(vec2(col_idx + seed_val, row_band * 3.17)) < 0.48) {
+						hit = true;
+					}
+				}
+			}
+		} else {
+			// VERTICAL_BARS
+			if (abs(py - h_m * 0.18) < 0.0125 || abs(py - h_m * 0.82) < 0.0125) {
+				hit = true;
+			} else {
+				float num_bars = max(2.0, round((w_m - 0.08) / 0.11));
+				float step_x = (w_m - 0.08) / (num_bars + 1.0);
+				float rel_x = px - frame_t;
+				float idx = clamp(round(rel_x / step_x), 1.0, num_bars);
+				if (abs(rel_x - idx * step_x) < 0.0075) {
+					hit = true;
+				}
+			}
+		}
+	}
+
+	if (!hit) {
+		discard;
+	}
+
+	ALBEDO = v_color.rgb;
+	ROUGHNESS = 0.82;
+	METALLIC = 0.35;
+}
+"""
+	_shared_grille_material = ShaderMaterial.new()
+	_shared_grille_material.shader = shader
+	return _shared_grille_material
+
+
+## Genera y construye todas las protecciones de herrería de una casa en 1 solo MultiMeshInstance3D (0 MB de texturas)
 static func build_house_grilles(windows: Array, house_seed: int, zone_type: int) -> Node3D:
 	if windows.is_empty():
 		return null
@@ -111,26 +247,33 @@ static func build_house_grilles(windows: Array, house_seed: int, zone_type: int)
 	var root_node := Node3D.new()
 	root_node.name = "WindowGrilles"
 
-	# 4. Generar quads orientados con su respectivo material procedural adaptado al tamaño
-	for w_dict in target_windows:
+	# 4. Instanciar todas las protecciones de la casa en 1 solo MultiMeshInstance3D (0 texturas CPU/VRAM)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = get_unit_quad()
+	mm.instance_count = target_windows.size()
+
+	var seed_float := float(absi(house_seed) % 997)
+	for i in range(target_windows.size()):
+		var w_dict := target_windows[i]
 		var w_pos: Vector3 = w_dict.get("position", Vector3.ZERO)
 		var w_size: Vector2 = w_dict.get("size", Vector2(1.5, 1.2))
 		var w_norm: Vector3 = w_dict.get("normal", Vector3.FORWARD)
 
-		var mat := _get_or_create_material(style_idx, color_idx, house_seed, w_size.x, w_size.y, grille_color)
-
-		var mesh_inst := MeshInstance3D.new()
-		mesh_inst.name = "Grille"
-		mesh_inst.mesh = get_unit_quad()
-		mesh_inst.material_override = mat
-
-		# Orientación perpendicular hacia la normal de la pared exterior
 		var rot_y: float = atan2(w_norm.x, w_norm.z)
-		mesh_inst.position = w_pos
-		mesh_inst.rotation = Vector3(0.0, rot_y, 0.0)
-		mesh_inst.scale = Vector3(w_size.x, w_size.y, 1.0)
+		var basis := Basis(Vector3.UP, rot_y).scaled(Vector3(w_size.x, w_size.y, 1.0))
+		mm.set_instance_transform(i, Transform3D(basis, w_pos))
+		mm.set_instance_color(i, grille_color)
+		mm.set_instance_custom_data(i, Color(float(style_idx), w_size.x, w_size.y, seed_float))
 
-		root_node.add_child(mesh_inst)
+	var mm_inst := MultiMeshInstance3D.new()
+	mm_inst.name = "GrillesMultiMesh"
+	mm_inst.multimesh = mm
+	mm_inst.material_override = _get_shared_grille_material()
+	mm_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root_node.add_child(mm_inst)
 
 	return root_node
 

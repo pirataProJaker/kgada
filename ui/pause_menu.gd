@@ -83,6 +83,10 @@ func _open_settings() -> void:
 
 
 func _close_settings() -> void:
+	if _settings_instance != null and is_instance_valid(_settings_instance):
+		var spin := _settings_instance.get_node_or_null("Panel/VBox/Content/GraphicsPanel/ChunksRow/ChunksSpin") as SpinBox
+		if spin != null:
+			spin.apply()
 	settings_container.visible = false
 	main_panel.visible = true
 

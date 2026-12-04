@@ -17,6 +17,7 @@ const DEFAULT_KEYS := {
 }
 
 signal shadow_settings_changed(mode: int)
+signal view_distance_changed(view_distance: int)
 
 # Configuracion de graficos por defecto
 const DEFAULT_GRAPHICS := {
@@ -101,7 +102,15 @@ func apply_graphics() -> void:
 
 ## Devuelve la distancia de chunks configurada.
 func get_view_distance() -> int:
-	return graphics.get("view_distance_chunks", 1)
+	return clampi(int(graphics.get("view_distance_chunks", 1)), 1, 8)
+
+
+## Establece la distancia de chunks, guarda y notifica en tiempo real.
+func set_view_distance(value: int) -> void:
+	var clamped := clampi(value, 1, 8)
+	graphics["view_distance_chunks"] = clamped
+	save_settings()
+	view_distance_changed.emit(clamped)
 
 
 ## Devuelve si el modo de follaje hiperoptimizado está activado.

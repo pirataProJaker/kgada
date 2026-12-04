@@ -161,7 +161,7 @@ impl HouseGeneratorCore {
         let mut rooms = Vec::new();
         let mut next_id = 1u8;
 
-        if w < 5 || d < 8 {
+        if w < 8 || d < 8 {
             let r = HouseRoom {
                 id: next_id,
                 room_type: RoomType::LivingRoom,
@@ -181,7 +181,11 @@ impl HouseGeneratorCore {
 
         // Crujía frontal obligatoria (pared con pared, x = 0..w)
         let front_d = rng.gen_range(5..=6).min(max_d.saturating_sub(2));
-        let split_x = rng.gen_range(4..=(w.saturating_sub(4))).clamp(3, w.saturating_sub(3));
+        let split_x = if w > 8 {
+            rng.gen_range(4..=(w.saturating_sub(4))).clamp(3, w.saturating_sub(3))
+        } else {
+            (w / 2).clamp(3, w.saturating_sub(3))
+        };
         let dining_d = 3usize.min(front_d.saturating_sub(2));
 
         // 1. Habitación frontal izquierda: Sala (LivingRoom)

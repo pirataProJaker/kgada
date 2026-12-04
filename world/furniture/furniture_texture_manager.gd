@@ -9,7 +9,7 @@ extends RefCounted
 ## 4. Registro resiliente por clave semántica con fallback automático sin crasheos.
 
 const FURNITURE_SHADER_PATH: String = "res://assets/building/furniture_multimesh.gdshader"
-const TEXTURE_RESOLUTION: int = 1024
+const TEXTURE_RESOLUTION: int = 512
 const PlanarPropsManagerScript = preload("res://world/furniture/planar_props_manager.gd")
 
 const DEFAULT_WOOD_TEXTURES: Dictionary = {
@@ -42,7 +42,9 @@ const DEFAULT_APPLIANCE_TEXTURES: Dictionary = {
 	"snack_bags_atlas": "res://assets/textures/furniture/snack_bags_atlas.png",
 	"carton_drinks_237ml_atlas": "res://assets/textures/furniture/carton_drinks_237ml_atlas.png",
 	"sandbags_atlas": "res://assets/textures/military/sandbags_atlas.png",
-	"barrier_gate_atlas": "res://assets/textures/props/barrier_gate_atlas.png"
+	"barrier_gate_atlas": "res://assets/textures/props/barrier_gate_atlas.png",
+	"military_tile_01": "res://assets/textures/military/military_tile_01_r0_c0.png",
+	"pared_cremita_ext": "res://assets/textures/house/pared_cremita_ext_seamless.png"
 }
 
 const DEFAULT_OFFICE_TEXTURES: Dictionary = {
@@ -145,12 +147,19 @@ static func ensure_initialized() -> void:
 	for k in DEFAULT_OFFICE_TEXTURES:
 		_entries[k] = DEFAULT_OFFICE_TEXTURES[k]
 
-	# 5. Auto-descubrimiento dinámico inteligente en carpetas de assets
+	# 5. Auto-descubrimiento dinámico inteligente en carpetas de muebles (sin duplicar fachadas/calcomanías de house/)
 	# Detecta automáticamente cualquier nuevo .png, .jpg, .webp agregado a las carpetas
 	_scan_folder_for_textures("res://assets/textures/furniture/")
-	_scan_folder_for_textures("res://assets/textures/house/")
 	_scan_folder_for_textures("res://assets/textures/office pack/")
 	_scan_folder_for_textures("res://assets/textures/furniture 2.0/")
+
+	# 6. Registrar planos 2D (alfombras, cuadros, pósters) en el Texture2DArray unificado (+0 Draw Calls en ObjectEngine)
+	PlanarPropsManagerScript.ensure_initialized()
+	for p_id in PlanarPropsManagerScript.get_all_keys():
+		var prop_data: Dictionary = PlanarPropsManagerScript.get_prop(p_id)
+		var tex_path: String = str(prop_data.get("texture", ""))
+		if not tex_path.is_empty():
+			_entries["planar_" + p_id] = tex_path
 
 	_rebuild_array()
 	_is_initialized = true
@@ -335,7 +344,7 @@ static func _scan_folder_for_textures(folder_path: String) -> void:
 		if not dir.current_is_dir():
 			var lower := file_name.to_lower()
 			if (lower.ends_with(".png") or lower.ends_with(".jpg") or lower.ends_with(".webp")) and not lower.ends_with(".import"):
-				if not lower.contains("raw"):
+				if not lower.contains("raw") and not lower.contains("_original"):
 					var id := file_name.get_basename().to_lower()
 					if not _entries.has(id):
 						_entries[id] = folder_path.path_join(file_name)

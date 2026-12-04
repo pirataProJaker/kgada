@@ -98,8 +98,23 @@ static func add_cylinder_instance(list: Array[Dictionary], center: Vector3, radi
 	})
 
 
+## Aplica configuración unificada de distancia de visibilidad, fade y sombras a un nodo y sus descendientes GeometryInstance3D.
+static func _apply_distance_cull(node: Node, end_dist: float, margin: float = 12.0, allow_shadow: bool = true) -> void:
+	if node == null:
+		return
+	if node is GeometryInstance3D:
+		var gi := node as GeometryInstance3D
+		gi.visibility_range_end = end_dist
+		gi.visibility_range_end_margin = margin
+		gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		if not allow_shadow:
+			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_apply_distance_cull(child, end_dist, margin, allow_shadow)
+
+
 ## Construye y ancla todos los elementos comerciales al nodo de la tienda
-static func build_all_commercial_elements(parent_node: Node3D, comm_data: Dictionary, rooms_data: Array = [], house_w: float = 16.0, house_d: float = 16.0) -> void:
+static func build_all_commercial_elements(parent_node: Node3D, comm_data: Dictionary, rooms_data: Array = [], house_w: float = 16.0, house_d: float = 16.0, include_interior: bool = true) -> void:
 	if comm_data.is_empty():
 		return
 
@@ -125,12 +140,14 @@ static func build_all_commercial_elements(parent_node: Node3D, comm_data: Dictio
 			Color(0.24, 0.25, 0.27)
 		)
 		var totem_node := build_totem_sign(totem_data)
+		_apply_distance_cull(totem_node, 220.0, 20.0, true)
 		root.add_child(totem_node)
 
 	# 2. Letreros de Fachada en Marquesina y Puertas Corredizas de Cristal
 	var fascia_list: Array = comm_data.get("fascia_signs", [])
 	for fs_dict in fascia_list:
 		var sign_node := build_fascia_sign(fs_dict)
+		_apply_distance_cull(sign_node, 165.0, 15.0, true)
 		root.add_child(sign_node)
 
 	# Puertas automáticas de cristal templado en el acceso principal
@@ -142,6 +159,7 @@ static func build_all_commercial_elements(parent_node: Node3D, comm_data: Dictio
 		var door_basis := Basis(Vector3.UP, fs_rot)
 
 		var sliding_doors := build_sliding_doors(door_pos, 2.0, 2.4, fs_rot)
+		_apply_distance_cull(sliding_doors, 105.0, 12.0, false)
 		root.add_child(sliding_doors)
 
 		# Agarraderas de la puerta de cristal: 2 puertas con agarraderas verticales centradas
@@ -166,6 +184,7 @@ static func build_all_commercial_elements(parent_node: Node3D, comm_data: Dictio
 	var bays_list: Array = comm_data.get("parking_bays", [])
 	if not bays_list.is_empty():
 		var bays_node := build_parking_bays(bays_list)
+		_apply_distance_cull(bays_node, 135.0, 12.0, false)
 		root.add_child(bays_node)
 
 	# 4. Bolardos Amarillos en Banqueta (GPU Instancing del cilindro medidor CFE)
@@ -178,12 +197,14 @@ static func build_all_commercial_elements(parent_node: Node3D, comm_data: Dictio
 			add_cylinder_instance(cylinder_instances, b_pos + Vector3(0.0, 0.72, 0.0), 0.103, 0.12, Color(0.12, 0.12, 0.12))
 
 		var bollards_node := build_bollards(bollards_list)
+		_apply_distance_cull(bollards_node, 105.0, 10.0, false)
 		root.add_child(bollards_node)
 
 	# 5. Hielera Exterior
 	if comm_data.has("ice_freezer"):
 		var ice_pos: Vector3 = comm_data["ice_freezer"]
 		var ice_node := build_ice_freezer(ice_pos)
+		_apply_distance_cull(ice_node, 105.0, 12.0, true)
 		root.add_child(ice_node)
 
 	# 6. Bote de Basura Cilíndrico de Banqueta (Cilindro low-poly medidor CFE)
@@ -197,6 +218,7 @@ static func build_all_commercial_elements(parent_node: Node3D, comm_data: Dictio
 		add_cylinder_instance(cylinder_instances, trash_pos + Vector3(0.0, 0.935, 0.0), 0.18, 0.02, Color(0.04, 0.04, 0.04))
 
 		var trash_node := build_trash_bin(trash_pos)
+		_apply_distance_cull(trash_node, 105.0, 10.0, false)
 		root.add_child(trash_node)
 
 	# =========================================================================
@@ -219,14 +241,24 @@ static func build_all_commercial_elements(parent_node: Node3D, comm_data: Dictio
 		mm_inst.name = "CommercialCylindersMultiMesh"
 		mm_inst.multimesh = mm
 		mm_inst.material_override = get_cylinder_shared_material()
+		mm_inst.visibility_range_end = 220.0
+		mm_inst.visibility_range_end_margin = 20.0
+		mm_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		root.add_child(mm_inst)
 
-	# 7. Mobiliario Interior Característico de la Tienda OTXO (Cajas, Góndolas, Cuarto Frío, Café)
+	# 7. Mobiliario Interior OTXO (o solo luminarias si el mobiliario viene por ObjectEngine)
 	for r in rooms_data:
 		var r_name: String = r.get("name", "")
 		if r_name == "Piso de Venta":
-			var interior_node := build_interior_store(r, house_w, house_d)
-			root.add_child(interior_node)
+			if include_interior:
+				var interior_node := build_interior_store(r, house_w, house_d)
+				root.add_child(interior_node)
+			else:
+				var x0 := float(r.get("x_min", 0)) - house_w * 0.5
+				var x1 := float(r.get("x_max", house_w)) - house_w * 0.5
+				var z0 := float(r.get("z_min", 0)) - house_d * 0.5
+				var z1 := float(r.get("z_max", house_d)) - house_d * 0.5
+				root.add_child(_build_ceiling_lights(x0, x1, z0, z1))
 			break
 
 
@@ -1177,6 +1209,10 @@ static func _build_ceiling_lights(x0: float, x1: float, z0: float, z1: float) ->
 			panel_inst.mesh = panel_mesh
 			panel_inst.material_override = mat_light
 			panel_inst.position = Vector3(lx, 2.76, lz)
+			panel_inst.visibility_range_end = 75.0
+			panel_inst.visibility_range_end_margin = 10.0
+			panel_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			panel_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			lights_node.add_child(panel_inst)
 
 	# Luz ambiental sutil interior
@@ -1186,6 +1222,10 @@ static func _build_ceiling_lights(x0: float, x1: float, z0: float, z1: float) ->
 	omni.light_color = Color(1.0, 0.97, 0.92)
 	omni.light_energy = 0.90
 	omni.omni_range = 10.0
+	omni.shadow_enabled = false
+	omni.distance_fade_enabled = true
+	omni.distance_fade_begin = 35.0
+	omni.distance_fade_length = 12.0
 	omni.omni_attenuation = 1.0
 	lights_node.add_child(omni)
 

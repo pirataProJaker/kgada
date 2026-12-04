@@ -10,18 +10,17 @@ uniform vec4 albedo_tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform float uv_scale = 0.25; // Escala en metros
 uniform float roughness : hint_range(0.0, 1.0) = 0.88;
 uniform float triplanar_sharpness = 16.0;
-uniform bool is_directional_along_road = false; // Si es true, orienta las juntas transversales a lo largo de la vía
+uniform bool is_directional_along_road = false; // Si es true, usa las coordenadas UV orientadas del tramo (across, along)
+uniform bool use_vertex_color_tint = false;    // Si es true, aplica tinte de pintura por vértice (ej. guarniciones pintadas)
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
-varying vec3 v_road_right;
-varying vec3 v_road_fwd;
+varying vec4 v_vertex_color;
 
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	v_road_right = normalize(MODEL_MATRIX[0].xyz);
-	v_road_fwd = normalize(MODEL_MATRIX[2].xyz);
+	v_vertex_color = COLOR;
 }
 
 void fragment() {
@@ -29,12 +28,20 @@ void fragment() {
 	blend = pow(blend, vec3(triplanar_sharpness));
 	blend /= (blend.x + blend.y + blend.z + 0.00001);
 
-	// Proyección de UVs: direccional para banquetas o triplanar isotrópico de mundo para asfalto
+	// Proyección de UVs:
+	// - Si is_directional_along_road && v_vertex_color.a > 0.5: tramos rectos con juntas que inician/terminan exacto en esquinas (UV.y en losas enteras)
+	// - Si is_directional_along_road && v_vertex_color.a <= 0.5: losas de esquina sin líneas diagonales (solo textura de concreto 1:1)
+	// - Si !is_directional_along_road: triplanar estándar en coordenadas de mundo (asfalto, guarniciones)
 	vec2 uv_top;
 	if (is_directional_along_road) {
-		float dist_across = dot(v_world_pos, v_road_right);
-		float dist_along = dot(v_world_pos, v_road_fwd);
-		uv_top = vec2(dist_across * uv_scale, dist_along * uv_scale);
+		if (v_vertex_color.a > 0.5) {
+			uv_top = vec2(UV.x * uv_scale, UV.y);
+		} else {
+			vec2 corner_uv = v_world_pos.xz * uv_scale;
+			// Plegar V en onda triangular dentro de [0.08, 0.92] para omitir la franja de junta sin costuras ni estiramiento
+			float tri_v = abs(fract(corner_uv.y * 0.5) * 2.0 - 1.0);
+			uv_top = vec2(corner_uv.x, 0.08 + tri_v * 0.84);
+		}
 	} else {
 		uv_top = v_world_pos.xz * uv_scale;
 	}
@@ -48,7 +55,15 @@ void fragment() {
 
 	vec4 blended_col = col_top * blend.y + col_x * blend.x + col_z * blend.z;
 
-	ALBEDO = blended_col.rgb * albedo_tint.rgb;
+	vec3 base_albedo = blended_col.rgb * albedo_tint.rgb;
+	if (use_vertex_color_tint && v_vertex_color.a > 0.01) {
+		float concrete_luma = dot(blended_col.rgb, vec3(0.299, 0.587, 0.114));
+		float grain = mix(0.82, 1.12, concrete_luma);
+		vec3 painted_col = v_vertex_color.rgb * grain;
+		base_albedo = mix(base_albedo, painted_col, clamp(v_vertex_color.a, 0.0, 1.0));
+	}
+
+	ALBEDO = base_albedo;
 	ROUGHNESS = roughness;
 	SPECULAR = 0.05;
 }

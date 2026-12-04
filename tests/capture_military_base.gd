@@ -2,7 +2,7 @@ extends SceneTree
 
 var _frames := 0
 var _showcase_node = null
-const ARTIFACT_DIR := "C:/Users/Eduardo Contreras/.gemini/antigravity-ide/brain/ed0523d0-0f90-456b-8f6a-677d5418d15d"
+const ARTIFACT_DIR := "C:/Users/Eduardo Contreras/.gemini/antigravity-ide/brain/ec18472e-4175-4a98-88f2-8377ac13941f"
 
 func _init() -> void:
 	var scn = load("res://scenes/military_base_showcase.tscn")

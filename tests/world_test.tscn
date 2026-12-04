@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://tests/world_test.gd" id="1_scr"]
 [ext_resource type="Shader" path="res://shaders/psx_dither.gdshader" id="2_dshdr"]
@@ -10,6 +10,7 @@
 [ext_resource type="Shader" path="res://shaders/procedural_math_sky.gdshader" id="9_mathsky"]
 [ext_resource type="Script" path="res://world/day_night_cycle.gd" id="10_daynight"]
 [ext_resource type="PackedScene" path="res://ui/pause_menu.tscn" id="11_pause"]
+[ext_resource type="Script" path="res://world/fauna_engine/fauna_population_manager.gd" id="12_faunamanager"]
 
 [sub_resource type="ShaderMaterial" id="SM_1"]
 shader = ExtResource("2_dshdr")
@@ -50,6 +51,7 @@ environment = SubResource("Environment_world")
 [node name="DayNightCycle" type="Node3D" parent="."]
 script = ExtResource("10_daynight")
 cycle_duration = 30.0
+is_paused = true
 sun_path = NodePath("../DirectionalLight3D")
 world_env_path = NodePath("../WorldEnvironment")
 
@@ -66,6 +68,10 @@ chunk_manager_path = NodePath("../ChunkManager")
 
 [node name="ZombiePopulationManager" type="Node3D" parent="."]
 script = ExtResource("7_zombiemanager")
+chunk_manager_path = NodePath("../ChunkManager")
+
+[node name="FaunaPopulationManager" type="Node3D" parent="."]
+script = ExtResource("12_faunamanager")
 chunk_manager_path = NodePath("../ChunkManager")
 
 [node name="ConstructionManager" type="Node3D" parent="."]

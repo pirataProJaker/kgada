@@ -11,6 +11,10 @@ extends ObjectRecipeBase
 ## 5. Cuña o reflector de haz de luz (Cuña/Wedge)
 
 static func build(builder: Variant, base_transform: Transform3D, params: Dictionary = {}) -> void:
+	var has_tiers: bool = (builder != null) and builder.has_method("push_distance_tier")
+	if has_tiers:
+		builder.push_distance_tier(ObjectBuilder.DistanceTier.LANDMARK)
+
 	var height: float = params.get("height", 6.8)
 	var double_arm: bool = params.get("double_arm", false)
 	var arm_reach: float = params.get("arm_reach", 1.4)
@@ -43,9 +47,12 @@ static func build(builder: Variant, base_transform: Transform3D, params: Diction
 		builder.add_smart_box(brace_t, Vector3(arm_reach * 0.5, 0.05, 0.05), texture_key, "aluminum_frame", 0.45, 0.65, false)
 		_build_luminaire(builder, base_transform * Transform3D(Basis.IDENTITY, Vector3(arm_reach, height - 0.12, 0.0)), texture_key)
 
+	if has_tiers:
+		builder.pop_distance_tier()
+
 
 ## Construye la cabeza de la luminaria LED usando cajas y cuñas
-static func _build_luminaire(builder: ObjectBuilder, mount_t: Transform3D, texture_key: String) -> void:
+static func _build_luminaire(builder: Variant, mount_t: Transform3D, texture_key: String) -> void:
 	# Carcasa superior de la lámpara (Cubo)
 	builder.add_smart_box(mount_t, Vector3(0.48, 0.10, 0.22), texture_key, "aluminum_frame", 0.40, 0.75, false)
 

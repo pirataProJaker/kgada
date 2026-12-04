@@ -24,7 +24,7 @@ impl FacilityMesher {
 
         // Paletas cromáticas de especificación militar PSX
         let col_concrete = Color::from_rgb(0.48, 0.49, 0.46);
-        let col_wall_military = Color::from_rgb(0.38, 0.42, 0.35); // Verde oliva táctico
+        let col_wall_military = Color::from_rgb(1.0, 1.0, 1.0); // Blanco neutral para permitir textura fiel
         let col_wall_concrete = Color::from_rgb(0.55, 0.55, 0.53);
         let col_roof_metal = Color::from_rgb(0.28, 0.30, 0.28);
         let col_helipad_yellow = Color::from_rgb(0.85, 0.72, 0.18);
@@ -70,9 +70,9 @@ impl FacilityMesher {
             }
         }
 
-        // 2. Muro perimetral exterior (altura 3.6m, espesor 0.5m)
+        // 2. Muro perimetral exterior (altura 3.6m, espesor 0.22m)
         let wall_h = 3.60;
-        let wall_t = 0.50;
+        let wall_t = 0.22;
 
         // Muro trasero (+Z)
         perimeter_boxes.push(InstanceBox {

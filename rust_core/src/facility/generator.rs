@@ -100,6 +100,116 @@ impl FacilityGeneratorCore {
         });
 
         // =====================================================================
+        // PASO 2.1: PILARES PERIMETRALES PROCEDURALES (MOTOR DE OBJETOS +0 DRAW CALLS)
+        // =====================================================================
+        // Sección ~30x30 cm, altura 3.90 m (más altos que los muros de 3.60 m).
+        // Se alinean concéntricos con la línea perimetral de los muros estirados:
+        let wall_t_offset = 0.11;
+        let p_front_z = -half_d_m + wall_t_offset;
+        let p_back_z = half_d_m - wall_t_offset;
+        let p_left_x = -half_w_m + wall_t_offset;
+        let p_right_x = half_w_m - wall_t_offset;
+
+        // 1. Pilares de las 4 esquinas del recinto:
+        props.push(PlacedProp {
+            recipe_name: "military_pillar".to_string(),
+            position: Vector3::new(p_left_x, 0.0, p_front_z),
+            rotation_y: 0.0,
+        });
+        props.push(PlacedProp {
+            recipe_name: "military_pillar".to_string(),
+            position: Vector3::new(p_right_x, 0.0, p_front_z),
+            rotation_y: 0.0,
+        });
+        props.push(PlacedProp {
+            recipe_name: "military_pillar".to_string(),
+            position: Vector3::new(p_left_x, 0.0, p_back_z),
+            rotation_y: 0.0,
+        });
+        props.push(PlacedProp {
+            recipe_name: "military_pillar".to_string(),
+            position: Vector3::new(p_right_x, 0.0, p_back_z),
+            rotation_y: 0.0,
+        });
+
+        // 2. Pilares maestros que enmarcan el portón de acceso (abertura de 6m entre -3.0 y +3.0):
+        props.push(PlacedProp {
+            recipe_name: "military_pillar".to_string(),
+            position: Vector3::new(-3.0, 0.0, p_front_z),
+            rotation_y: 0.0,
+        });
+        props.push(PlacedProp {
+            recipe_name: "military_pillar".to_string(),
+            position: Vector3::new(3.0, 0.0, p_front_z),
+            rotation_y: 0.0,
+        });
+
+        // 3. Pilares intermedios frontales (tramo izquierdo: de p_left_x a -3.0):
+        let front_left_span = (-3.0) - p_left_x;
+        if front_left_span > 3.0 {
+            let num_divs = (front_left_span / 4.0).round().max(1.0) as usize;
+            let step = front_left_span / num_divs as f32;
+            for i in 1..num_divs {
+                let px = p_left_x + i as f32 * step;
+                props.push(PlacedProp {
+                    recipe_name: "military_pillar".to_string(),
+                    position: Vector3::new(px, 0.0, p_front_z),
+                    rotation_y: 0.0,
+                });
+            }
+        }
+
+        // 4. Pilares intermedios frontales (tramo derecho: de +3.0 a p_right_x):
+        let front_right_span = p_right_x - 3.0;
+        if front_right_span > 3.0 {
+            let num_divs = (front_right_span / 4.0).round().max(1.0) as usize;
+            let step = front_right_span / num_divs as f32;
+            for i in 1..num_divs {
+                let px = 3.0 + i as f32 * step;
+                props.push(PlacedProp {
+                    recipe_name: "military_pillar".to_string(),
+                    position: Vector3::new(px, 0.0, p_front_z),
+                    rotation_y: 0.0,
+                });
+            }
+        }
+
+        // 5. Pilares del muro trasero (+Z):
+        let back_span = p_right_x - p_left_x;
+        if back_span > 3.0 {
+            let num_divs = (back_span / 4.0).round().max(1.0) as usize;
+            let step = back_span / num_divs as f32;
+            for i in 1..num_divs {
+                let px = p_left_x + i as f32 * step;
+                props.push(PlacedProp {
+                    recipe_name: "military_pillar".to_string(),
+                    position: Vector3::new(px, 0.0, p_back_z),
+                    rotation_y: 0.0,
+                });
+            }
+        }
+
+        // 6. Pilares de los muros laterales (+X y -X):
+        let depth_span = p_back_z - p_front_z;
+        if depth_span > 3.0 {
+            let num_divs = (depth_span / 4.0).round().max(1.0) as usize;
+            let step = depth_span / num_divs as f32;
+            for i in 1..num_divs {
+                let pz = p_front_z + i as f32 * step;
+                props.push(PlacedProp {
+                    recipe_name: "military_pillar".to_string(),
+                    position: Vector3::new(p_left_x, 0.0, pz),
+                    rotation_y: 0.0,
+                });
+                props.push(PlacedProp {
+                    recipe_name: "military_pillar".to_string(),
+                    position: Vector3::new(p_right_x, 0.0, pz),
+                    rotation_y: 0.0,
+                });
+            }
+        }
+
+        // =====================================================================
         // PASO 3: RED VIAL INTERNA (Bulevar Central 6m + Avenidas Transversales 4m)
         // =====================================================================
         // Bulevar central de 6 celdas (6m) de ancho

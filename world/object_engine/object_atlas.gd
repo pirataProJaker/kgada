@@ -1556,6 +1556,7 @@ static func ensure_initialized() -> void:
 	_register_carton_drinks_237ml_kit()
 	_register_sandbags_kit()
 	_register_barrier_gate_kit()
+	_register_military_pillar_kit()
 	_scan_folders_for_json_regions("res://assets/textures/furniture/")
 	_scan_folders_for_json_regions("res://assets/textures/house/")
 	_scan_folders_for_json_regions("res://assets/textures/office pack/")
@@ -2051,6 +2052,22 @@ static func _register_barrier_gate_kit() -> void:
 
 	for k in kit_dict:
 		_REGIONS["barrier_gate_atlas"][k] = kit_dict[k]
+
+
+## Registra semánticamente el kit de los Pilares Militares Perimetrales (military_tile_01_r0_c0.png)
+static func _register_military_pillar_kit() -> void:
+	if not _REGIONS.has("military_tile_01"):
+		_REGIONS["military_tile_01"] = {}
+
+	var kit_dict := {
+		"base":    { "rect": Rect2(0.0, 0.0, 1.0, 1.0), "roughness": 0.88, "metallic": 0.05, "desc": "Zapata de hormigón militar" },
+		"fuste":   { "rect": Rect2(0.0, 0.0, 1.0, 1.0), "roughness": 0.82, "metallic": 0.05, "desc": "Fuste vertical del pilar táctico" },
+		"capitel": { "rect": Rect2(0.0, 0.0, 1.0, 1.0), "roughness": 0.78, "metallic": 0.08, "desc": "Capitel achaflanado superior" },
+		"remate":  { "rect": Rect2(0.0, 0.0, 1.0, 1.0), "roughness": 0.75, "metallic": 0.10, "desc": "Remate piramidal superior" }
+	}
+
+	for k in kit_dict:
+		_REGIONS["military_tile_01"][k] = kit_dict[k]
 
 
 

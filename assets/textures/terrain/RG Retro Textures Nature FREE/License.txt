@@ -1,0 +1,9 @@
+Retro Textures License Agreement
+
+Copyright © Rewired Games 2026
+
+- You may use and modify these textures in both commercial and non-commercial projects (games).
+- Attribution is not required but is appreciated. @RewiredGames
+- The textures must be compiled into your product/game.
+- You may NOT redistribute, resell (free or paid) or repackage the textures (even when modified).
+- You may NOT use these textures for generative AI training.

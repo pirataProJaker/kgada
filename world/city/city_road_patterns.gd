@@ -11,9 +11,9 @@ const LANE_WIDTH_AVENUE: float = RoadTrajectorySystem.LANE_WIDTH_AVENUE         
 const LANE_WIDTH_HIGHWAY: float = RoadTrajectorySystem.LANE_WIDTH_HIGHWAY         # 4.00m (autopistas)
 const STANDARD_LANE_WIDTH: float = LANE_WIDTH_RESIDENTIAL
 
-const SIDEWALK_WIDTH_RESIDENTIAL: float = 2.0
-const SIDEWALK_WIDTH_AVENUE: float = 3.0
-const SIDEWALK_WIDTH_COMMERCIAL: float = 4.0
+const SIDEWALK_WIDTH_RESIDENTIAL: float = 3.0
+const SIDEWALK_WIDTH_AVENUE: float = 4.0
+const SIDEWALK_WIDTH_COMMERCIAL: float = 4.5
 
 enum AvenueType {
 	DIVIDED_BOULEVARD,    # Avenida con 2 calzadas unidireccionales (3 carriles de 4m c/u = 12.00m) y camellón arbolado central
@@ -52,8 +52,8 @@ class AvenueConfig:
 
 
 class StreetConfig:
-	var width: float = 2.0 * LANE_WIDTH_RESIDENTIAL # 6.50m (2 carriles de 3.25m)
-	var road_type: RoadTrajectorySystem.RoadType = RoadTrajectorySystem.RoadType.TWO_WAY_2LANE
+	var width: float = RoadTrajectorySystem.STANDARD_WIDTH_RESIDENTIAL_3LANE # 9.00m (3 carriles: 1 de andar + 2 de estacionar)
+	var road_type: RoadTrajectorySystem.RoadType = RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE
 	var sidewalk_width: float = SIDEWALK_WIDTH_RESIDENTIAL # 2.0m
 	var has_left_sidewalk: bool = true
 	var has_right_sidewalk: bool = true
@@ -63,8 +63,10 @@ class StreetConfig:
 class NeighborhoodConfig:
 	var pattern: NeighborhoodPattern
 	var zone_type: NeighborhoodZoneType = NeighborhoodZoneType.COLONIA_VIEJA
-	var primary_collector_width: float = 2.0 * LANE_WIDTH_RESIDENTIAL   # 6.50m
-	var residential_street_width: float = 2.0 * LANE_WIDTH_RESIDENTIAL  # 6.50m
+	var primary_collector_width: float = RoadTrajectorySystem.STANDARD_WIDTH_DIVIDED_3LANE   # 23.00m (6 carriles total: 3+3 con camellón 2m)
+	var primary_collector_road_type: RoadTrajectorySystem.RoadType = RoadTrajectorySystem.RoadType.DIVIDED_MEDIAN_3LANE
+	var residential_street_width: float = RoadTrajectorySystem.STANDARD_WIDTH_RESIDENTIAL_3LANE  # 9.00m (calle de colonia con 3 carriles)
+	var residential_road_type: RoadTrajectorySystem.RoadType = RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE
 	var block_length: float = 110.0          # Cuadras amplias de 110m
 	var block_depth: float = 72.0            # Profundidad de manzana de 72m
 	var lot_frontage_min: float = 8.0
@@ -128,8 +130,10 @@ static func get_avenue_config(type: AvenueType) -> AvenueConfig:
 static func get_neighborhood_config(pattern: NeighborhoodPattern) -> NeighborhoodConfig:
 	var cfg := NeighborhoodConfig.new()
 	cfg.pattern = pattern
-	cfg.primary_collector_width = 2.0 * STANDARD_LANE_WIDTH # 6.50m
-	cfg.residential_street_width = 2.0 * STANDARD_LANE_WIDTH # 6.50m
+	cfg.primary_collector_width = RoadTrajectorySystem.STANDARD_WIDTH_DIVIDED_3LANE # 23.00m (6 carriles: 3+3 con camellón 2.0m)
+	cfg.primary_collector_road_type = RoadTrajectorySystem.RoadType.DIVIDED_MEDIAN_3LANE
+	cfg.residential_street_width = RoadTrajectorySystem.STANDARD_WIDTH_RESIDENTIAL_3LANE # 9.00m (3 carriles)
+	cfg.residential_road_type = RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE
 	match pattern:
 		NeighborhoodPattern.STAGGERED_GRID:
 			cfg.block_length = 130.0
@@ -173,8 +177,8 @@ static func get_zone_lot_depth(zone: NeighborhoodZoneType) -> float:
 
 static func get_default_residential_street() -> StreetConfig:
 	var cfg := StreetConfig.new()
-	cfg.width = 2.0 * STANDARD_LANE_WIDTH # 6.50m
-	cfg.road_type = RoadTrajectorySystem.RoadType.TWO_WAY_2LANE
+	cfg.width = RoadTrajectorySystem.STANDARD_WIDTH_RESIDENTIAL_3LANE # 9.00m (3 carriles: 1 de andar + 2 de estacionar)
+	cfg.road_type = RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE
 	cfg.sidewalk_width = SIDEWALK_WIDTH_RESIDENTIAL # 2.0m
 	cfg.has_left_sidewalk = true
 	cfg.has_right_sidewalk = true

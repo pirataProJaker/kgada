@@ -110,7 +110,7 @@ func _setup_environment() -> void:
 	ground_mat.albedo_color = Color(0.25, 0.38, 0.20)
 	ground_mat.roughness = 0.95
 	ground.material_override = ground_mat
-	ground.position.y = -0.02
+	ground.position.y = -0.05
 	add_child(ground)
 
 
@@ -186,29 +186,23 @@ func _build_catalog_streets() -> void:
 	var z_start: float = -45.0
 	var z_end: float = 45.0
 
-	# BAHÍA 1: Bulevar Dividido con Camellón Arbolado (X = -150.0)
-	_build_bay_divided_boulevard(-150.0, z_start, z_end)
+	# BAHÍA 1: Bulevar Dividido de 6 Carriles (3+3 con Camellón Arbolado 8m) (X = -125.0)
+	_build_bay_divided_boulevard(-125.0, z_start, z_end)
 
-	# BAHÍA 2: Bulevar con Arroyo / Parkway Natural (X = -105.0)
-	_build_bay_stream_parkway(-105.0, z_start, z_end)
+	# BAHÍA 2: Bulevar Parkway Fluvial de 6 Carriles (3+3 con Arroyo Natural 16m) (X = -80.0)
+	_build_bay_stream_parkway(-80.0, z_start, z_end)
 
-	# BAHÍA 3: Avenida de 6 Carriles con Camellón Arbolado 2.0m (X = -65.0)
-	_build_bay_divided_median_3lane(-65.0, z_start, z_end)
+	# BAHÍA 3: Avenida de 6 Carriles con Camellón Arbolado 2.0m (X = -40.0)
+	_build_bay_divided_median_3lane(-40.0, z_start, z_end)
 
-	# BAHÍA 4: Avenida de 6 Carriles con Macetas Cuadradas 2.0m (X = -25.0)
-	_build_bay_divided_median_planters(-25.0, z_start, z_end)
+	# BAHÍA 4: Avenida de 6 Carriles con Macetas Cuadradas 2.0m (X = -5.0)
+	_build_bay_divided_median_planters(-5.0, z_start, z_end)
 
-	# BAHÍA 5: Avenida Comercial Principal de 4 Carriles (X = +14.0)
-	_build_bay_commercial_avenue(+14.0, z_start, z_end)
+	# BAHÍA 5: Avenida Comercial Principal de 4 Carriles (X = +30.0)
+	_build_bay_commercial_avenue(+30.0, z_start, z_end)
 
-	# BAHÍA 6: Calle Residencial Estándar de 2 Sentidos (X = +42.0)
-	_build_bay_residential_standard(+42.0, z_start, z_end)
-
-	# BAHÍA 7: Calle Residencial Angosta / Callejón (X = +68.0)
-	_build_bay_residential_narrow(+68.0, z_start, z_end)
-
-	# BAHÍA 8: Carretera Rural Libre (X = +94.0)
-	_build_bay_rural_road(+94.0, z_start, z_end)
+	# BAHÍA 6: Calle de Colonia de 3 Carriles (1 andar + 2 estacionar) (X = +65.0)
+	_build_bay_residential_3lane(+65.0, z_start, z_end)
 
 	_catalog_road_system.end_batch()
 
@@ -237,9 +231,9 @@ func _build_bay_divided_boulevard(center_x: float, z0: float, z1: float) -> void
 
 	# Cruce central transversal / retorno
 	var mid_z := (z0 + z1) * 0.5
-	var ep_cw := _catalog_road_system.add_endpoint(Vector3(x_west, 0.0, mid_z), Vector3(1.0, 0.0, 0.0), 7.50, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var ep_ce := _catalog_road_system.add_endpoint(Vector3(x_east, 0.0, mid_z), Vector3(1.0, 0.0, 0.0), 7.50, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var seg_c := _catalog_road_system.connect_endpoints(ep_cw.id, ep_ce.id, 7.50, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
+	var ep_cw := _catalog_road_system.add_endpoint(Vector3(x_west, 0.0, mid_z), Vector3(1.0, 0.0, 0.0), 9.00, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var ep_ce := _catalog_road_system.add_endpoint(Vector3(x_east, 0.0, mid_z), Vector3(1.0, 0.0, 0.0), 9.00, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var seg_c := _catalog_road_system.connect_endpoints(ep_cw.id, ep_ce.id, 9.00, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
 	_catalog_road_system.set_both_sidewalks(seg_c.id, false, false)
 
 	# Camellón central verde con árboles procedurales
@@ -297,9 +291,9 @@ func _build_bay_stream_parkway(center_x: float, z0: float, z1: float) -> void:
 
 	# Puente central conectando ambos márgenes
 	var mid_z := (z0 + z1) * 0.5
-	var ep_cw := _catalog_road_system.add_endpoint(Vector3(x_west, 0.0, mid_z), Vector3(1.0, 0.0, 0.0), 7.50, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var ep_ce := _catalog_road_system.add_endpoint(Vector3(x_east, 0.0, mid_z), Vector3(1.0, 0.0, 0.0), 7.50, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var seg_c := _catalog_road_system.connect_endpoints(ep_cw.id, ep_ce.id, 7.50, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
+	var ep_cw := _catalog_road_system.add_endpoint(Vector3(x_west, 0.0, mid_z), Vector3(1.0, 0.0, 0.0), 9.00, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var ep_ce := _catalog_road_system.add_endpoint(Vector3(x_east, 0.0, mid_z), Vector3(1.0, 0.0, 0.0), 9.00, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var seg_c := _catalog_road_system.connect_endpoints(ep_cw.id, ep_ce.id, 9.00, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
 	_catalog_road_system.set_both_sidewalks(seg_c.id, true, true, 2.0)
 
 	# Canal / Arroyo natural en el camellón
@@ -458,99 +452,42 @@ func _build_bay_commercial_avenue(center_x: float, z0: float, z1: float) -> void
 	_street_infos.append(info)
 
 
-## Bahía 6: Calle Residencial Estándar
-func _build_bay_residential_standard(center_x: float, z0: float, z1: float) -> void:
-	var r_w: float = 7.50 # 2 carriles de 3.25m netos + doble amarilla central + orillas blancas = 7.50m
-	var sw_w: float = 2.0 # Banqueta residencial
+## Bahía 6: Calle Residencial de Colonia de 3 Carriles (1 andar + 2 estacionar)
+func _build_bay_residential_3lane(center_x: float, z0: float, z1: float) -> void:
+	var r_w: float = RoadTrajectorySystem.STANDARD_WIDTH_RESIDENTIAL_3LANE # 9.00m (2.75m + 3.50m + 2.75m)
+	var sw_w: float = 2.00 # Banqueta residencial estándar a ambos lados
 
-	var ep0 := _catalog_road_system.add_endpoint(Vector3(center_x, 0.0, z0), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var ep1 := _catalog_road_system.add_endpoint(Vector3(center_x, 0.0, z1), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var seg := _catalog_road_system.connect_endpoints(ep0.id, ep1.id, r_w, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
+	var ep0 := _catalog_road_system.add_endpoint(Vector3(center_x, 0.0, z0), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var ep1 := _catalog_road_system.add_endpoint(Vector3(center_x, 0.0, z1), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var seg := _catalog_road_system.connect_endpoints(ep0.id, ep1.id, r_w, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
 	_catalog_road_system.set_both_sidewalks(seg.id, true, true, sw_w)
 	_catalog_road_system.spawn_streetlights(_catalog_decor_root, null, seg.id)
 
-	# Autos de demostración: un auto en sentido Sur y otro en sentido Norte
-	_spawn_showcase_car(_catalog_vehicles_root, Vector3(center_x - r_w * 0.25, 0.05, 8.0), 180.0) # Sentido Sur
-	_spawn_showcase_car(_catalog_vehicles_root, Vector3(center_x + r_w * 0.25, 0.05, -6.0), 0.0)  # Sentido Norte
+	# Demostración realista: autos estacionados a los lados y auto circulando por el medio
+	# 1. Auto estacionado en carril izquierdo (cordón): x = center_x - 3.10m
+	_spawn_showcase_car(_catalog_vehicles_root, Vector3(center_x - 3.10, 0.12, 12.0), 180.0) # Estacionado hacia el Sur
 
-	_create_billboard_sign(Vector3(center_x, 4.5, z1 + 6.0), "6. CALLE RESIDENCIAL 2L", "Calzada estándar 7.50m (2 carriles de 3.25m netos)\nBanquetas 2.0m | Huella: 11.5m")
+	# 2. Auto estacionado en carril derecho (cordón): x = center_x + 3.10m
+	_spawn_showcase_car(_catalog_vehicles_root, Vector3(center_x + 3.10, 0.12, -14.0), 0.0) # Estacionado hacia el Norte
 
-	var info := StreetShowcaseInfo.new()
-	info.id = "residential_2lane"
-	info.name = "Calle Residencial de 2 Sentidos"
-	info.category_title = "CALLE DE BARRIO / COLECTORA LOCAL"
-	info.lanes_description = "2 Carriles de 3.25m netos (1 por sentido con doble amarilla + orillas)"
-	info.roadway_width = 7.50
-	info.sidewalk_left = 2.0
-	info.sidewalk_right = 2.0
-	info.median_width = 0.0
-	info.median_type = "Ninguno"
-	info.total_footprint = 11.50
-	info.camera_focus_pos = Vector3(center_x, 6.0, 18.0)
-	info.description = "La calle fundamental de las colonias mexicanas y fraccionamientos. Diseñada para tránsito de baja velocidad frente a fachadas y banquetas residenciales."
-	_street_infos.append(info)
+	# 3. Auto circulando por el carril central: x = center_x
+	_spawn_showcase_car(_catalog_vehicles_root, Vector3(center_x, 0.12, -2.0), 0.0) # Andando hacia el Norte
 
-
-## Bahía 7: Calle Residencial Angosta / Callejón
-func _build_bay_residential_narrow(center_x: float, z0: float, z1: float) -> void:
-	var r_w: float = 4.00 # 1 carril de 4m libre
-	var sw_w: float = 1.50 # Banqueta de un solo lado
-
-	var ep0 := _catalog_road_system.add_endpoint(Vector3(center_x, 0.0, z0), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.ALLEY_1LANE)
-	var ep1 := _catalog_road_system.add_endpoint(Vector3(center_x, 0.0, z1), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.ALLEY_1LANE)
-	var seg := _catalog_road_system.connect_endpoints(ep0.id, ep1.id, r_w, RoadTrajectorySystem.RoadType.ALLEY_1LANE)
-	_catalog_road_system.set_sidewalk(seg.id, true, true, sw_w)   # Solo banqueta izquierda
-	_catalog_road_system.set_sidewalk(seg.id, false, false, 0.0)  # Lado derecho sin banqueta (muro ciego)
-	_catalog_road_system.spawn_streetlights(_catalog_decor_root, null, seg.id)
-
-	# Auto de demostración centrado en el carril único
-	_spawn_showcase_car(_catalog_vehicles_root, Vector3(center_x, 0.05, 0.0), 0.0)
-
-	_create_billboard_sign(Vector3(center_x, 4.5, z1 + 6.0), "7. CALLEJÓN / PRIVADA", "Calzada 4.0m (1 carril libre sin división)\nBanqueta lateral 1.5m | Huella: 5.5m")
+	_create_billboard_sign(Vector3(center_x, 4.5, z1 + 6.0), "6. CALLE COLONIA 3C", "Calzada 9.0m (1 carril central para andar + 2 laterales para estacionar)\nBanquetas 2.0m | Huella: 13.0m")
 
 	var info := StreetShowcaseInfo.new()
-	info.id = "residential_narrow"
-	info.name = "Callejón / Privada Angosta"
-	info.category_title = "VÍA SECUNDARIA DE ACCESO LIMITADO"
-	info.lanes_description = "1 Carril de 4.0m (Sin división central)"
-	info.roadway_width = 4.00
-	info.sidewalk_left = 1.50
-	info.sidewalk_right = 0.0
+	info.id = "residential_3lane"
+	info.name = "Calle de Colonia de 3 Carriles"
+	info.category_title = "VÍA RESIDENCIAL DE BARRIO (TÍPICA MEXICANA)"
+	info.lanes_description = "3 Carriles (1 Carril central para andar + 2 carriles laterales para estacionarse)"
+	info.roadway_width = 9.00
+	info.sidewalk_left = 2.00
+	info.sidewalk_right = 2.00
 	info.median_width = 0.0
 	info.median_type = "Ninguno"
-	info.total_footprint = 5.50
-	info.camera_focus_pos = Vector3(center_x, 5.0, 16.0)
-	info.description = "Calle angosta típica de centros históricos, callejones coloniales o cerradas privadas. Posee banqueta asimétrica compacta."
-	_street_infos.append(info)
-
-
-## Bahía 8: Carretera Rural Libre
-func _build_bay_rural_road(center_x: float, z0: float, z1: float) -> void:
-	var r_w: float = 7.00 # 2 carriles de 3.50m sin pintar
-
-	var ep0 := _catalog_road_system.add_endpoint(Vector3(center_x, 0.0, z0), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.RURAL_PLAIN_2LANE)
-	var ep1 := _catalog_road_system.add_endpoint(Vector3(center_x, 0.0, z1), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.RURAL_PLAIN_2LANE)
-	var seg := _catalog_road_system.connect_endpoints(ep0.id, ep1.id, r_w, RoadTrajectorySystem.RoadType.RURAL_PLAIN_2LANE)
-	_catalog_road_system.set_both_sidewalks(seg.id, false, false)
-
-	# Auto de demostración en el carril derecho hacia el Norte
-	_spawn_showcase_car(_catalog_vehicles_root, Vector3(center_x + r_w * 0.25, 0.05, 4.0), 0.0)
-
-	_create_billboard_sign(Vector3(center_x, 4.5, z1 + 6.0), "8. CARRETERA RURAL", "Calzada continua 7.0m sin pintura\nSin banquetas ni bordillos | Huella: 7.0m")
-
-	var info := StreetShowcaseInfo.new()
-	info.id = "rural_plain"
-	info.name = "Carretera Rural / Libre"
-	info.category_title = "VÍA INTERURBANA RÚSTICA"
-	info.lanes_description = "2 Carriles sin pintar (3.5m c/u)"
-	info.roadway_width = 7.00
-	info.sidewalk_left = 0.0
-	info.sidewalk_right = 0.0
-	info.median_width = 0.0
-	info.median_type = "Ninguno"
-	info.total_footprint = 7.00
-	info.camera_focus_pos = Vector3(center_x, 6.0, 18.0)
-	info.description = "Carretera interurbana de terracería o asfalto simple al ras del terreno natural, sin señalamientos ni aceras peatonales."
+	info.total_footprint = 13.00
+	info.camera_focus_pos = Vector3(center_x, 6.5, 18.0)
+	info.description = "La calle más común y tradicional de las colonias mexicanas: el carril del medio es para circular con soltura, y los carriles de los lados permiten a los vecinos estacionarse frente a sus casas y banquetas."
 	_street_infos.append(info)
 
 
@@ -568,29 +505,29 @@ func _build_interactive_block() -> void:
 	for child in _interactive_vehicles_root.get_children():
 		child.queue_free()
 
-	var center_x: float = 125.0
+	var center_x: float = 105.0
 	var half_len: float = interactive_block_length * 0.5
 	var z0: float = -half_len
 	var z1: float = +half_len
 
-	# Creamos una calle residencial adyacente a la manzana
-	var road_x := center_x - 18.0
-	var r_w := 7.50
-	var ep0 := _interactive_road_system.add_endpoint(Vector3(road_x, 0.0, z0), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var ep1 := _interactive_road_system.add_endpoint(Vector3(road_x, 0.0, z1), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var seg_road := _interactive_road_system.connect_endpoints(ep0.id, ep1.id, r_w, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
+	# Creamos una calle residencial de 3 carriles adyacente a la manzana
+	var road_x := center_x - 20.0
+	var r_w := RoadTrajectorySystem.STANDARD_WIDTH_RESIDENTIAL_3LANE # 9.00m
+	var ep0 := _interactive_road_system.add_endpoint(Vector3(road_x, 0.0, z0), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var ep1 := _interactive_road_system.add_endpoint(Vector3(road_x, 0.0, z1), Vector3(0.0, 0.0, 1.0), r_w, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var seg_road := _interactive_road_system.connect_endpoints(ep0.id, ep1.id, r_w, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
 	_interactive_road_system.set_both_sidewalks(seg_road.id, true, true, 2.0)
 
 	# Y una calle transversal cerrando la manzana en el extremo sur
-	var ep_t0 := _interactive_road_system.add_endpoint(Vector3(road_x, 0.0, z1), Vector3(1.0, 0.0, 0.0), r_w, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var ep_t1 := _interactive_road_system.add_endpoint(Vector3(center_x + 20.0, 0.0, z1), Vector3(1.0, 0.0, 0.0), r_w, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
-	var seg_t := _interactive_road_system.connect_endpoints(ep_t0.id, ep_t1.id, r_w, RoadTrajectorySystem.RoadType.TWO_WAY_2LANE)
+	var ep_t0 := _interactive_road_system.add_endpoint(Vector3(road_x, 0.0, z1), Vector3(1.0, 0.0, 0.0), r_w, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var ep_t1 := _interactive_road_system.add_endpoint(Vector3(center_x + 20.0, 0.0, z1), Vector3(1.0, 0.0, 0.0), r_w, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
+	var seg_t := _interactive_road_system.connect_endpoints(ep_t0.id, ep_t1.id, r_w, RoadTrajectorySystem.RoadType.RESIDENTIAL_3LANE)
 	_interactive_road_system.set_both_sidewalks(seg_t.id, true, true, 2.0)
 
 	_interactive_road_system.end_batch()
 
 	# Auto en la calle residencial de la manzana
-	_spawn_showcase_car(_interactive_vehicles_root, Vector3(road_x + r_w * 0.25, 0.05, 0.0), 0.0)
+	_spawn_showcase_car(_interactive_vehicles_root, Vector3(road_x, 0.12, 0.0), 0.0)
 
 	# Superficie representativa de la Manzana urbana / lote
 	var block_width := 28.0
@@ -607,23 +544,23 @@ func _build_interactive_block() -> void:
 	_create_billboard_sign_interactive(Vector3(center_x - 5.0, 5.0, z1 + 8.0))
 
 	# Actualizar info del demostrador en la lista si ya existe, o agregarla
-	if _street_infos.size() == 7:
+	if _street_infos.size() == 6:
 		var info := StreetShowcaseInfo.new()
 		info.id = "interactive_manzana"
 		info.name = "Demostrador Procedural de Manzana"
 		info.category_title = "ESCALADO ELÁSTICO SEGÚN LA MANZANA"
-		info.lanes_description = "Variable en Tiempo Real"
-		info.roadway_width = 7.50
+		info.lanes_description = "3 Carriles (9.0m) Variable en Tiempo Real"
+		info.roadway_width = 9.00
 		info.sidewalk_left = 2.0
 		info.sidewalk_right = 2.0
 		info.median_width = 0.0
 		info.median_type = "N/A"
-		info.total_footprint = 11.50
+		info.total_footprint = 13.00
 		info.camera_focus_pos = Vector3(center_x - 10.0, 15.0, z1 + 25.0)
-		info.description = "Muestra cómo el tramo de calle NO tiene una longitud fija hardcodeada. Al cambiar el tamaño de la manzana (con las teclas Z / X), la calle, sus banquetas y sus marcas se adaptan en tiempo real."
+		info.description = "Muestra cómo el tramo de calle NO tiene una longitud fija hardcodeada. Al cambiar el tamaño de la manzana (con las teclas Z / X), la calle de 3 carriles, sus banquetas y sus marcas se adaptan en tiempo real."
 		_street_infos.append(info)
-	elif _street_infos.size() > 7:
-		_street_infos[7].camera_focus_pos = Vector3(center_x - 10.0, 15.0, z1 + 25.0)
+	elif _street_infos.size() > 6:
+		_street_infos[6].camera_focus_pos = Vector3(center_x - 10.0, 15.0, z1 + 25.0)
 
 
 # ==============================================================================
@@ -770,7 +707,7 @@ func _update_ui_info(index: int) -> void:
 	var info := _street_infos[index]
 
 	if _bottom_lbl:
-		_bottom_lbl.text = "[%d/%d] %s  |  Calzada: %.1fm (Huella: %.1fm)  |  [1-8] Enfocar  |  [9] Manzana: %.0fm [Z/X]  |  [H] Ocultar Barra  |  [WASD/Shift] Volar" % [
+		_bottom_lbl.text = "[%d/%d] %s  |  Calzada: %.1fm (Huella: %.1fm)  |  [1-6] Enfocar  |  [7] Manzana: %.0fm [Z/X]  |  [H] Ocultar Barra  |  [WASD/Shift] Volar" % [
 			index + 1,
 			_street_infos.size(),
 			info.name,
@@ -804,13 +741,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_4: _focus_street(3)
 			KEY_5: _focus_street(4)
 			KEY_6: _focus_street(5)
-			KEY_7: _focus_street(6)
-			KEY_8: _focus_street(7)
-			KEY_9:
-				_camera.position = Vector3(125.0, 10.0, 25.0)
-				_cam_yaw = 0.0
-				_cam_pitch = -0.38
-				_camera.rotation = Vector3(_cam_pitch, _cam_yaw, 0.0)
+			KEY_7, KEY_9:
+				_focus_street(6)
 			KEY_Z:
 				_change_interactive_length(-STEP_BLOCK_LEN)
 			KEY_X:
@@ -875,7 +807,7 @@ func _run_headless_verification() -> void:
 
 	assert(catalog_segs.size() >= 8, "Debe haber al menos 8 tramos construidos en el catálogo")
 	assert(interactive_segs.size() >= 2, "Debe haber al menos 2 tramos en la manzana interactiva")
-	assert(_street_infos.size() == 8, "Deben estar registradas las 8 fichas (7 calles + 1 interactiva)")
+	assert(_street_infos.size() == 7, "Deben estar registradas las 7 fichas (6 calles + 1 interactiva)")
 	print("✓ Autos de demostración en Catálogo: %d" % _catalog_vehicles_root.get_child_count())
 	print("✓ Autos de demostración en Manzana: %d" % _interactive_vehicles_root.get_child_count())
 	assert(_catalog_vehicles_root.get_child_count() >= 9, "Debe haber autos invocados en el catálogo")

@@ -71,8 +71,17 @@ static func create_mesh(target_height: float = 0.32) -> ArrayMesh:
 		return null
 		
 	var src_mesh: Mesh = grass_node.mesh
+	if src_mesh == null or src_mesh.get_surface_count() == 0:
+		push_error("[PSXGrass] Malla 'PSX_Grass' no contiene superficies en %s" % FBX_PATH)
+		inst.free()
+		return null
+		
 	var xform: Transform3D = Transform3D().translated(grass_node.position).scaled(grass_node.scale) * grass_node.transform
 	var arrays = src_mesh.surface_get_arrays(0)
+	if arrays.is_empty() or arrays.size() <= Mesh.ARRAY_VERTEX:
+		push_error("[PSXGrass] Arrays de superficie vacíos en %s" % FBX_PATH)
+		inst.free()
+		return null
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]

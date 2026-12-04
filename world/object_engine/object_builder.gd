@@ -8,11 +8,14 @@ extends RefCounted
 
 const FurnitureTextureManagerScript = preload("res://world/furniture/furniture_texture_manager.gd")
 const ObjectAtlasScript = preload("res://world/object_engine/object_atlas.gd")
+const PlanarPropsManagerScript = preload("res://world/furniture/planar_props_manager.gd")
 const HouseFurnitureRecipesScript = preload("res://world/object_engine/recipes/house_furniture_recipes.gd")
 const AppliancesRecipesScript = preload("res://world/object_engine/recipes/appliances_recipes.gd")
 const CommercialRecipesScript = preload("res://world/object_engine/recipes/commercial_recipes.gd")
 const ElectricMeterCFERecipeScript = preload("res://world/object_engine/recipes/electric_meter_cfe_recipe.gd")
+const ElectricServicePillarRecipeScript = preload("res://world/object_engine/recipes/electric_service_pillar_recipe.gd")
 const StreetlightPoleRecipeScript = preload("res://world/object_engine/recipes/streetlight_pole_recipe.gd")
+const StairRecipeScript = preload("res://world/object_engine/recipes/stair_recipe.gd")
 const OfficeRecipesScript = preload("res://world/object_engine/recipes/office_recipes.gd")
 const Furniture2SeatingRecipesScript = preload("res://world/object_engine/recipes/furniture2_seating_recipes.gd")
 const Furniture2BedsRecipesScript = preload("res://world/object_engine/recipes/furniture2_beds_recipes.gd")
@@ -22,6 +25,7 @@ const Furniture2PropsRecipesScript = preload("res://world/object_engine/recipes/
 const EggRecipeScript = preload("res://world/object_engine/recipes/egg_recipe.gd")
 const SandbagsRecipesScript = preload("res://world/object_engine/recipes/sandbags_recipes.gd")
 const BarrierGateRecipeScript = preload("res://world/object_engine/recipes/barrier_gate_recipe.gd")
+const MilitaryPillarRecipeScript = preload("res://world/object_engine/recipes/military_pillar_recipe.gd")
 
 const BedSingleOakScript = preload("res://world/furniture/bed_single_oak.gd")
 const NightstandOakScript = preload("res://world/furniture/nightstand_oak.gd")
@@ -42,8 +46,18 @@ const ApplianceDryerScript = preload("res://world/furniture/appliance_dryer.gd")
 const CommercialShelfModularScript = preload("res://world/furniture/commercial_shelf_modular.gd")
 const CommercialRefrigeratorModularScript = preload("res://world/furniture/commercial_refrigerator_modular.gd")
 
+## Niveles de distancia de la Guía Oficial de Visibilidad/LOD/Sombras.
+enum DistanceTier {
+	AUTO = -1,
+	MICRO = 0,
+	INTERIOR = 1,
+	EXTERIOR = 2,
+	LANDMARK = 3,
+}
+
 var _instances: Dictionary = {} # primitive_name -> Array[Dictionary]
 var _collisions: Array[Dictionary] = [] # Array de collision shapes descriptivas
+var _tier_stack: Array[int] = [] # Pila de DistanceTier explícitos
 
 
 func _init() -> void:
@@ -54,6 +68,38 @@ func _init() -> void:
 func clear() -> void:
 	_instances.clear()
 	_collisions.clear()
+	_tier_stack.clear()
+
+
+## Activa un DistanceTier explícito para las primitivas registradas hasta el correspondiente pop_distance_tier().
+func push_distance_tier(tier: int) -> void:
+	_tier_stack.append(tier)
+
+
+## Desapila el DistanceTier más reciente.
+func pop_distance_tier() -> void:
+	if not _tier_stack.is_empty():
+		_tier_stack.pop_back()
+
+
+## Retorna el DistanceTier activo en la cima de la pila (o DistanceTier.AUTO si está vacía).
+func get_current_distance_tier() -> int:
+	return DistanceTier.AUTO if _tier_stack.is_empty() else _tier_stack[_tier_stack.size() - 1]
+
+
+func _resolve_distance_tier(t: Transform3D) -> int:
+	var active_tier := get_current_distance_tier()
+	if active_tier >= DistanceTier.MICRO:
+		return active_tier
+	var sx := t.basis.x.length()
+	var sy := t.basis.y.length()
+	var sz := t.basis.z.length()
+	var max_extent := maxf(maxf(sx, sy), sz)
+	if max_extent < 0.38:
+		return DistanceTier.MICRO
+	elif max_extent < 2.40:
+		return DistanceTier.INTERIOR
+	return DistanceTier.EXTERIOR
 
 
 ## Retorna el conteo total de piezas geométricas registradas
@@ -110,7 +156,8 @@ func add_primitive(
 		"texture_key": final_tex,
 		"uv_rect": final_uv,
 		"roughness": r,
-		"metallic": m
+		"metallic": m,
+		"distance_tier": _resolve_distance_tier(t)
 	})
 
 	if collision and not collision_data.is_empty():
@@ -822,6 +869,101 @@ func add_barrier_gate(t: Transform3D, params: Dictionary = {}) -> void:
 	BarrierGateRecipeScript.build(self, t, params)
 
 
+## Agrega un pilar / poste militar táctico perimetral (+0 draw calls)
+func add_military_pillar(t: Transform3D, params: Dictionary = {}) -> void:
+	MilitaryPillarRecipeScript.build(self, t, params)
+
+
+## Agrega un poste de alumbrado público / poste de luz (100% Object Engine, +0 Draw Calls)
+func add_streetlight_pole(t: Transform3D, params: Dictionary = {}) -> void:
+	StreetlightPoleRecipeScript.build(self, t, params)
+
+
+## Agrega un pilar / mufa eléctrica CFE con medidor y gabinete NEMA (+0 Draw Calls)
+func add_electric_service_pillar(t: Transform3D, params: Dictionary = {}) -> void:
+	ElectricServicePillarRecipeScript.build(self, t, params)
+
+
+## Agrega una escalera modular normalizada con rampas convexas continuas (+0 Draw Calls)
+func add_stair(t: Transform3D, params: Dictionary = {}) -> void:
+	StairRecipeScript.build(self, t, params)
+
+
+## Agrega una colisión convexa arbitraria (ej. rampas continuas de escaleras) al cuerpo consolidado
+func add_convex_collision(pts: PackedVector3Array, t: Transform3D = Transform3D.IDENTITY) -> void:
+	if pts.is_empty():
+		return
+	_collisions.append({
+		"type": "convex",
+		"transform": t,
+		"points": pts
+	})
+
+
+## Normaliza acabados de madera recibidos como int (enum WoodFinish) o String
+static func _resolve_wood_finish(finish_val: Variant) -> String:
+	if finish_val is int or finish_val is float:
+		var idx := clampi(int(finish_val), 0, 3)
+		var names := ["roble_claro", "nogal_oscuro", "caoba_rojiza", "pino_natural"]
+		return names[idx]
+	var s := str(finish_val).strip_edges().to_lower()
+	return s if not s.is_empty() else "roble_claro"
+
+
+## Agrega un juego de comedor completo (mesa + 4 o 6 sillas)
+func add_dining_set(center_t: Transform3D, finish: Variant = 0, chairs_count: int = 4, chair_tucked_dist: float = 0.48) -> void:
+	var finish_str := _resolve_wood_finish(finish)
+	var params := { "finish": finish_str }
+	HouseFurnitureRecipesScript.TableRecipe.build(self, center_t, params)
+
+	var x_offsets := [-0.35, 0.35]
+	for xo in x_offsets:
+		var local_pos := Vector3(xo, 0.0, chair_tucked_dist)
+		var local_rot := Basis(Vector3.UP, PI)
+		HouseFurnitureRecipesScript.ChairRecipe.build(self, center_t * Transform3D(local_rot, local_pos), params)
+
+	for xo in x_offsets:
+		var local_pos := Vector3(xo, 0.0, -chair_tucked_dist)
+		HouseFurnitureRecipesScript.ChairRecipe.build(self, center_t * Transform3D(Basis.IDENTITY, local_pos), params)
+
+	if chairs_count >= 6:
+		var head_dist := 1.40 * 0.5 + 0.22
+		HouseFurnitureRecipesScript.ChairRecipe.build(self, center_t * Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(head_dist, 0.0, 0.0)), params)
+		HouseFurnitureRecipesScript.ChairRecipe.build(self, center_t * Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-head_dist, 0.0, 0.0)), params)
+
+
+## Agrega una alfombra o tapete horizontal en suelo dentro del batch único (+0 Draw Calls)
+func add_planar_floor_prop(t: Transform3D, prop_id: Variant = "rug_00") -> void:
+	var p_id := ""
+	if prop_id is int:
+		p_id = "rug_%02d" % clampi(int(prop_id), 0, 99)
+	else:
+		p_id = str(prop_id)
+	if p_id.is_empty():
+		p_id = "rug_00"
+
+	PlanarPropsManagerScript.ensure_initialized()
+	var prop: Dictionary = PlanarPropsManagerScript.get_prop(p_id)
+	var size_v: Vector2 = prop.get("size", Vector2(1.75, 1.20))
+	var roughness: float = float(prop.get("roughness", 0.90))
+	var metallic: float = float(prop.get("metallic", 0.0))
+	var surf_offset: float = float(prop.get("surface_offset", 0.005))
+	var thickness := 0.008
+	var rug_t := Transform3D(t.basis, t.origin + Vector3(0.0, surf_offset + thickness * 0.5, 0.0))
+	add_box(rug_t, Vector3(size_v.x, thickness, size_v.y), "planar_" + p_id, Rect2(0.0, 0.0, 1.0, 1.0), roughness, metallic, false)
+
+
+## Agrega un cuadro o póster vertical en pared dentro del batch único (+0 Draw Calls)
+func add_planar_wall_prop(t: Transform3D, prop_id: String) -> void:
+	if prop_id.is_empty():
+		return
+	PlanarPropsManagerScript.ensure_initialized()
+	var prop: Dictionary = PlanarPropsManagerScript.get_prop(prop_id)
+	var size_v: Vector2 = prop.get("size", Vector2(0.60, 0.90))
+	var roughness: float = float(prop.get("roughness", 0.40))
+	var metallic: float = float(prop.get("metallic", 0.0))
+	add_box(t, Vector3(size_v.x, size_v.y, 0.02), "planar_" + prop_id, Rect2(0.0, 0.0, 1.0, 1.0), roughness, metallic, false)
+
 
 # =========================================================================
 # FUSIÓN DE BUILDERS Y EJECUCIÓN DE RECETAS
@@ -851,6 +993,10 @@ func merge_from(other: ObjectBuilder, offset: Transform3D = Transform3D.IDENTITY
 ## Añade cualquier mueble o prop a partir de su clase de script o clave semántica
 ## Compatible 100% con HouseFurniturePlanner y con FurnitureMultiMeshSystem.
 func add_furniture_by_script(scr: Variant, t: Transform3D, extra_params: Dictionary = {}) -> void:
+	if extra_params.has("finish") and (extra_params["finish"] is int or extra_params["finish"] is float):
+		extra_params = extra_params.duplicate()
+		extra_params["finish"] = _resolve_wood_finish(extra_params["finish"])
+
 	if scr is String:
 		var s_key: String = (scr as String).to_lower()
 		if s_key == "mug":
@@ -865,8 +1011,17 @@ func add_furniture_by_script(scr: Variant, t: Transform3D, extra_params: Diction
 		elif s_key == "newspaper":
 			add_box(t * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.008, 0.0)), Vector3(0.25, 0.016, 0.32), "props_atlas", Rect2(0.0, 0.0, 0.1, 0.1), 0.85, 0.0, false)
 			return
+		elif s_key == "dining_set":
+			add_dining_set(t, extra_params.get("finish", 0), int(extra_params.get("chairs_count", 4)), float(extra_params.get("chair_tucked_distance", 0.48)))
+			return
 		elif s_key.begins_with("rug") or s_key == "planar_floor":
-			add_box(t * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.004, 0.0)), Vector3(1.75, 0.008, 1.20), "props_atlas", Rect2(0.0, 0.0, 1.0, 1.0), 0.90, 0.0, false)
+			add_planar_floor_prop(t, extra_params.get("prop_id", s_key if s_key.begins_with("rug") else "rug_00"))
+			return
+		elif s_key == "planar_wall":
+			add_planar_wall_prop(t, str(extra_params.get("prop_id", "")))
+			return
+		elif s_key == "picture_landscape":
+			Furniture2PropsRecipesScript.PaintingsWallCanvasRecipe.build(self, t, extra_params)
 			return
 		elif s_key == "bed" or s_key == "cama" or s_key == "bedroombed":
 			HouseFurnitureRecipesScript.BedRecipe.build(self, t, extra_params)
@@ -924,6 +1079,15 @@ func add_furniture_by_script(scr: Variant, t: Transform3D, extra_params: Diction
 			return
 		elif s_key == "commercial_cooler":
 			CommercialRecipesScript.CommercialCoolerRecipe.build(self, t, extra_params)
+			return
+		elif s_key == "commercial_counter":
+			CommercialRecipesScript.CommercialCounterRecipe.build(self, t, extra_params)
+			return
+		elif s_key == "commercial_cigarette_rack":
+			CommercialRecipesScript.CommercialCigaretteRackRecipe.build(self, t, extra_params)
+			return
+		elif s_key == "commercial_coffee_bar":
+			CommercialRecipesScript.CommercialCoffeeBarRecipe.build(self, t, extra_params)
 			return
 		elif s_key == "medidor_cfe":
 			ElectricMeterCFERecipeScript.build(self, t, extra_params)
@@ -1236,8 +1400,26 @@ func add_furniture_by_script(scr: Variant, t: Transform3D, extra_params: Diction
 		elif s_key == "barrier_gate" or s_key == "pluma_acceso" or s_key == "pluma":
 			BarrierGateRecipeScript.build(self, t, extra_params)
 			return
+		elif s_key == "military_pillar" or s_key == "pillar_military" or s_key == "pilar_militar" or s_key == "pilar":
+			MilitaryPillarRecipeScript.build(self, t, extra_params)
+			return
+		elif s_key == "streetlight_pole" or s_key == "poste_luz" or s_key == "poste":
+			StreetlightPoleRecipeScript.build(self, t, extra_params)
+			return
+		elif s_key == "electric_service_pillar" or s_key == "mufa" or s_key == "pilar_electrico":
+			ElectricServicePillarRecipeScript.build(self, t, extra_params)
+			return
+		elif s_key == "stair" or s_key == "stair_module" or s_key == "escalera":
+			StairRecipeScript.build(self, t, extra_params)
+			return
 
-	if scr == BedSingleOakScript:
+	if scr == StreetlightPoleRecipeScript:
+		StreetlightPoleRecipeScript.build(self, t, extra_params)
+	elif scr == ElectricServicePillarRecipeScript:
+		ElectricServicePillarRecipeScript.build(self, t, extra_params)
+	elif scr == StairRecipeScript:
+		StairRecipeScript.build(self, t, extra_params)
+	elif scr == BedSingleOakScript:
 		HouseFurnitureRecipesScript.BedRecipe.build(self, t, extra_params)
 	elif scr == NightstandOakScript:
 		HouseFurnitureRecipesScript.NightstandRecipe.build(self, t, extra_params)

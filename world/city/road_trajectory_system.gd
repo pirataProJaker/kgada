@@ -19,8 +19,9 @@ enum RoadType {
 	AVENUE_ONEWAY_3LANE,  # Calzada de avenida unidireccional de 3 carriles (2 líneas blancas discontinuas)
 	COMMERCIAL_4LANE,     # Avenida comercial de 4 carriles (2 por sentido, doble amarilla central + líneas blancas)
 	RURAL_PLAIN_2LANE,    # Carretera rural de 2 carriles sin pintar
-	ALLEY_1LANE,          # Callejón / Privada de 1 solo carril (sin línea central)
+	ALLEY_1LANE,          # [Obsoleta] Callejón / Privada de 1 solo carril (reemplazada por RESIDENTIAL_3LANE)
 	DIVIDED_MEDIAN_3LANE, # Calle de 3 carriles por sentido (6 carriles total) con camellón central de 2.0m
+	RESIDENTIAL_3LANE,    # Calle residencial típica de colonia de 3 carriles (1 central para andar + 2 laterales para estacionarse)
 	# Aliases retrocompatibles
 	TWO_WAY_YELLOW = TWO_WAY_2LANE,
 	AVENUE_WHITE = AVENUE_ONEWAY_3LANE,
@@ -34,6 +35,11 @@ const ROADWAY_WIDTH_DIVIDED_3LANE: float = 10.50     # 3 * 3.50m = 10.50m por ca
 const MEDIAN_WIDTH_DIVIDED_3LANE: float = 2.00       # Separador central elevado de 2.00m
 const STANDARD_WIDTH_DIVIDED_3LANE: float = 23.00    # 10.50m + 2.00m + 10.50m = 23.00m total
 
+## Constantes métricas para calle de colonia de 3 carriles (1 central de andar + 2 de estacionamiento)
+const LANE_WIDTH_RESIDENTIAL_PARKING: float = 2.75   # Ancho de cordón de estacionamiento lateral (2.75m)
+const LANE_WIDTH_RESIDENTIAL_TRAVEL: float = 3.50    # Ancho del carril central de circulación (3.50m)
+const STANDARD_WIDTH_RESIDENTIAL_3LANE: float = 9.00 # 2.75m + 3.50m + 2.75m = 9.00m
+
 static func get_lane_count_for_type(type: RoadType) -> int:
 	match type:
 		RoadType.ALLEY_1LANE:
@@ -41,6 +47,8 @@ static func get_lane_count_for_type(type: RoadType) -> int:
 		RoadType.AVENUE_ONEWAY_2LANE:
 			return 2
 		RoadType.AVENUE_ONEWAY_3LANE:
+			return 3
+		RoadType.RESIDENTIAL_3LANE:
 			return 3
 		RoadType.DIVIDED_MEDIAN_3LANE:
 			return 6
@@ -55,6 +63,8 @@ static func get_lane_count_for_type(type: RoadType) -> int:
 static func get_standard_width_for_type(type: RoadType) -> float:
 	if type == RoadType.DIVIDED_MEDIAN_3LANE:
 		return STANDARD_WIDTH_DIVIDED_3LANE
+	if type == RoadType.RESIDENTIAL_3LANE:
+		return STANDARD_WIDTH_RESIDENTIAL_3LANE
 	return float(get_lane_count_for_type(type)) * STANDARD_LANE_WIDTH
 
 
@@ -74,6 +84,31 @@ class RoadEndpoint:
 		road_type = p_type
 
 
+enum CurbColorType {
+	UNPAINTED = 0, ## Concreto natural sin pintar
+	YELLOW = 1,    ## Amarillo tránsito (prohibido estacionarse / esquinas)
+	RED = 2,       ## Rojo (hidrante / zona de emergencia / bomberos)
+	WHITE = 3,     ## Blanco (ascenso y descenso)
+	GREEN = 4,     ## Verde (zona de tolerancia / carga)
+	BLUE = 5       ## Azul (discapacitados / zona especial)
+}
+
+static func get_curb_palette_color(paint_type: int) -> Color:
+	match paint_type:
+		CurbColorType.YELLOW:
+			return Color(0.96, 0.78, 0.10, 1.0)
+		CurbColorType.RED:
+			return Color(0.86, 0.16, 0.14, 1.0)
+		CurbColorType.WHITE:
+			return Color(0.95, 0.96, 0.98, 1.0)
+		CurbColorType.GREEN:
+			return Color(0.18, 0.65, 0.28, 1.0)
+		CurbColorType.BLUE:
+			return Color(0.16, 0.45, 0.85, 1.0)
+		_:
+			return Color(1.0, 1.0, 1.0, 0.0)
+
+
 class RoadSegment:
 	var id: int
 	var start_endpoint_id: int
@@ -84,8 +119,11 @@ class RoadSegment:
 	var road_type: RoadType
 	var has_left_sidewalk: bool = false
 	var has_right_sidewalk: bool = false
-	var left_sidewalk_width: float = 2.5
-	var right_sidewalk_width: float = 2.5
+	var left_sidewalk_width: float = 3.0
+	var right_sidewalk_width: float = 3.0
+	var left_curb_color: Color = Color(1.0, 1.0, 1.0, 0.0)
+	var right_curb_color: Color = Color(1.0, 1.0, 1.0, 0.0)
+	var median_curb_color: Color = Color(1.0, 1.0, 1.0, 0.0)
 
 	func _init(p_id: int, p_s_id: int, p_e_id: int, p_start: Vector3, p_end: Vector3, p_width: float, p_type: RoadType) -> void:
 		id = p_id
@@ -97,10 +135,14 @@ class RoadSegment:
 		road_type = p_type
 
 
-const ROAD_HEIGHT := 0.04
-const PAINT_HEIGHT := 0.007
-const SIDEWALK_HEIGHT := 0.20
+const ROAD_HEIGHT := 0.12        ## 12cm sobre el suelo para evitar Z-fighting con la malla del mundo
+const PAINT_HEIGHT := 0.008      ## 8mm sobre el asfalto para las líneas de pintura vial
+const SIDEWALK_HEIGHT := 0.28    ## 28cm sobre el terreno (16cm de guarnición sobre el asfalto)
 const CURB_WIDTH := 0.20
+const DEFAULT_CORNER_RADIUS := 0.85 ## Radio pequeño y realista de redondeo en esquinas urbanas
+const MIN_CORNER_RADIUS := 0.52     ## Radio mínimo seguro (> CURB_WIDTH)
+const TARGET_SIDEWALK_SLAB_LENGTH := 2.60 ## Largo nominal de cada losa de banqueta (ajustado elásticamente entre esquinas)
+const FOUNDATION_DEPTH := -0.20  ## Cimentación enterrada 20cm bajo Y=0 para sellar contra desniveles del terreno
 
 var _endpoints: Dictionary = {} # int (id) -> RoadEndpoint
 var _segments: Dictionary = {}  # int (id) -> RoadSegment
@@ -249,7 +291,7 @@ func connect_endpoints(start_ep_id: int, end_ep_id: int, custom_width: float = -
 
 
 ## Agrega o quita banqueta en el lado izquierdo o derecho de un tramo
-func toggle_sidewalk(segment_id: int, is_left_side: bool, sidewalk_width: float = 2.5) -> bool:
+func toggle_sidewalk(segment_id: int, is_left_side: bool, sidewalk_width: float = 3.0) -> bool:
 	var seg: RoadSegment = _segments.get(segment_id, null)
 	if seg == null:
 		return false
@@ -266,7 +308,7 @@ func toggle_sidewalk(segment_id: int, is_left_side: bool, sidewalk_width: float 
 
 
 ## Asigna explícitamente el estado de la banqueta sin conmutar a ciegas
-func set_sidewalk(segment_id: int, is_left_side: bool, enabled: bool, sidewalk_width: float = 2.5, auto_rebuild: bool = true) -> void:
+func set_sidewalk(segment_id: int, is_left_side: bool, enabled: bool, sidewalk_width: float = 3.0, auto_rebuild: bool = true) -> void:
 	var seg: RoadSegment = _segments.get(segment_id, null)
 	if seg == null:
 		return
@@ -283,7 +325,7 @@ func set_sidewalk(segment_id: int, is_left_side: bool, enabled: bool, sidewalk_w
 
 
 ## Asigna explícitamente ambas banquetas (izquierda y derecha) en una sola llamada
-func set_both_sidewalks(segment_id: int, enabled_left: bool, enabled_right: bool, sidewalk_width: float = 2.5, auto_rebuild: bool = true) -> void:
+func set_both_sidewalks(segment_id: int, enabled_left: bool, enabled_right: bool, sidewalk_width: float = 3.0, auto_rebuild: bool = true) -> void:
 	var seg: RoadSegment = _segments.get(segment_id, null)
 	if seg == null:
 		return
@@ -293,6 +335,50 @@ func set_both_sidewalks(segment_id: int, enabled_left: bool, enabled_right: bool
 	seg.has_right_sidewalk = enabled_right
 	seg.right_sidewalk_width = sidewalk_width
 
+	if auto_rebuild:
+		rebuild_geometry()
+
+
+## Pinta la guarnición (borde/machuelo) izquierda o derecha de un tramo con un Color RGBA (alpha > 0 pinta)
+func set_curb_color(segment_id: int, is_left_side: bool, color: Color, auto_rebuild: bool = true) -> void:
+	var seg: RoadSegment = _segments.get(segment_id, null)
+	if seg == null:
+		return
+
+	if is_left_side:
+		seg.left_curb_color = color
+	else:
+		seg.right_curb_color = color
+
+	if auto_rebuild:
+		rebuild_geometry()
+
+
+## Pinta ambas guarniciones (izquierda y derecha) de un tramo con el mismo color
+func set_both_curb_colors(segment_id: int, color: Color, auto_rebuild: bool = true) -> void:
+	var seg: RoadSegment = _segments.get(segment_id, null)
+	if seg == null:
+		return
+
+	seg.left_curb_color = color
+	seg.right_curb_color = color
+
+	if auto_rebuild:
+		rebuild_geometry()
+
+
+## Pinta la guarnición izquierda o derecha usando un color predefinido de CurbColorType
+func set_curb_paint_type(segment_id: int, is_left_side: bool, paint_type: int, auto_rebuild: bool = true) -> void:
+	set_curb_color(segment_id, is_left_side, get_curb_palette_color(paint_type), auto_rebuild)
+
+
+## Pinta las guarniciones del camellón central del tramo
+func set_median_curb_color(segment_id: int, color: Color, auto_rebuild: bool = true) -> void:
+	var seg: RoadSegment = _segments.get(segment_id, null)
+	if seg == null:
+		return
+
+	seg.median_curb_color = color
 	if auto_rebuild:
 		rebuild_geometry()
 
@@ -394,6 +480,9 @@ func _resolve_network_intersections() -> void:
 				sub_seg.has_right_sidewalk = seg.has_right_sidewalk
 				sub_seg.left_sidewalk_width = seg.left_sidewalk_width
 				sub_seg.right_sidewalk_width = seg.right_sidewalk_width
+				sub_seg.left_curb_color = seg.left_curb_color
+				sub_seg.right_curb_color = seg.right_curb_color
+				sub_seg.median_curb_color = seg.median_curb_color
 
 				_segments[sub_seg.id] = sub_seg
 				_next_segment_id += 1
@@ -421,6 +510,9 @@ func _resolve_network_intersections() -> void:
 				last_sub_seg.has_right_sidewalk = seg.has_right_sidewalk
 				last_sub_seg.left_sidewalk_width = seg.left_sidewalk_width
 				last_sub_seg.right_sidewalk_width = seg.right_sidewalk_width
+				last_sub_seg.left_curb_color = seg.left_curb_color
+				last_sub_seg.right_curb_color = seg.right_curb_color
+				last_sub_seg.median_curb_color = seg.median_curb_color
 
 				_segments[last_sub_seg.id] = last_sub_seg
 				_next_segment_id += 1
@@ -446,7 +538,9 @@ func _compute_marking_cuts() -> Dictionary:
 			"cut_start_left": 0.0,
 			"cut_end_left": 0.0,
 			"cut_start_right": 0.0,
-			"cut_end_right": 0.0
+			"cut_end_right": 0.0,
+			"cut_start_median": 0.0,
+			"cut_end_median": 0.0
 		}
 
 	for ep_item in _endpoints.values():
@@ -505,24 +599,46 @@ func _compute_marking_cuts() -> Dictionary:
 			var has_transverse: bool = not transverse_branches.is_empty()
 
 			if has_colinear and has_transverse:
-				# VÍA CONTINUA ATRAVESANDO UN CRUCE (Ej: Bulevar o Avenida en T o Cruz)
-				var is_major := (seg.road_type == RoadType.AVENUE_ONEWAY_3LANE or seg.road_type == RoadType.AVENUE_ONEWAY_2LANE or seg.road_type == RoadType.DIVIDED_MEDIAN_3LANE)
-				if num_branches >= 4 and not is_major:
-					var max_cross := 0.0
-					for tb in transverse_branches:
-						max_cross = maxf(max_cross, tb["half_w"])
-					var stop_dist := clampf(max_cross + 0.15, 0.0, seg_len * 0.45)
+				# VÍA CONTINUA ATRAVESANDO UN CRUCE (Ej: Bulevar, Avenida o Calle en T o Cruz)
+				# Todas las vías que cruzan una intersección deben detener sus líneas de carril
+				# antes del cruce para mantener la caja de conflicto vial despejada de rayas.
+				var max_cross := 0.0
+				for tb in transverse_branches:
+					var other_half_w: float = tb["half_w"]
+					var sin_a := absf(u.cross(tb["u"]).y)
+					var depth: float = other_half_w if sin_a <= 0.20 else (other_half_w / sin_a)
+					max_cross = maxf(max_cross, depth)
+
+				var stop_dist := clampf(max_cross + 0.80, 0.0, seg_len * 0.48)
+				if is_start:
+					cuts[seg.id]["cut_start_lanes"] = maxf(cuts[seg.id]["cut_start_lanes"], stop_dist)
+				else:
+					cuts[seg.id]["cut_end_lanes"] = maxf(cuts[seg.id]["cut_end_lanes"], stop_dist)
+
+				# APERTURA DE CAMELLÓN CENTRAL (DIVIDED_MEDIAN_3LANE u otras vías con división):
+				# Si la vía tiene ramas transversales, el camellón central DEBE abrirse en el cruce
+				# para permitir el cruce y giro libre de vehículos (sin bordillos, árboles ni macetas en el cruce).
+				var max_med_cross := 0.0
+				for tb in transverse_branches:
+					var tb_w: float = tb["half_w"]
+					var tb_seg: RoadSegment = tb["seg"]
+					var tb_sw: float = tb_seg.left_sidewalk_width if tb_seg.has_left_sidewalk else 3.0
+					max_med_cross = maxf(max_med_cross, tb_w + tb_sw + 2.0)
+				if max_med_cross > 0.0:
+					var med_stop := clampf(max_med_cross, 0.0, seg_len * 0.48)
 					if is_start:
-						cuts[seg.id]["cut_start_lanes"] = maxf(cuts[seg.id]["cut_start_lanes"], stop_dist)
+						cuts[seg.id]["cut_start_median"] = maxf(cuts[seg.id]["cut_start_median"], med_stop)
 					else:
-						cuts[seg.id]["cut_end_lanes"] = maxf(cuts[seg.id]["cut_end_lanes"], stop_dist)
+						cuts[seg.id]["cut_end_median"] = maxf(cuts[seg.id]["cut_end_median"], med_stop)
 
 				# Líneas de orilla: se abren en la boca de cada rama transversal
 				for tb in transverse_branches:
 					var cross_half_w: float = tb["half_w"]
 					var cross_u: Vector3 = tb["u"]
 					var side := seg_right.dot(cross_u)
-					var open_dist := clampf(cross_half_w + 0.15, 0.0, seg_len * 0.45)
+					var sin_a := absf(u.cross(cross_u).y)
+					var depth: float = cross_half_w if sin_a <= 0.20 else (cross_half_w / sin_a)
+					var open_dist := clampf(depth + 0.40, 0.0, seg_len * 0.48)
 
 					if side > 0.20:
 						# Rama transversal sale hacia la DERECHA del segmento
@@ -551,17 +667,20 @@ func _compute_marking_cuts() -> Dictionary:
 						depth = other_half_w / sin_a
 					max_cross_depth = maxf(max_cross_depth, depth)
 
-				var stop_lanes := clampf(max_cross_depth + 0.15, 0.0, seg_len * 0.48)
-				var stop_edges := clampf(max_cross_depth, 0.0, seg_len * 0.48)
+				var stop_lanes := clampf(max_cross_depth + 0.80, 0.0, seg_len * 0.48)
+				var stop_edges := clampf(max_cross_depth + 0.40, 0.0, seg_len * 0.48)
+				var stop_med := clampf(max_cross_depth + 2.0, 0.0, seg_len * 0.48)
 
 				if is_start:
 					cuts[seg.id]["cut_start_lanes"] = maxf(cuts[seg.id]["cut_start_lanes"], stop_lanes)
 					cuts[seg.id]["cut_start_left"] = maxf(cuts[seg.id]["cut_start_left"], stop_edges)
 					cuts[seg.id]["cut_start_right"] = maxf(cuts[seg.id]["cut_start_right"], stop_edges)
+					cuts[seg.id]["cut_start_median"] = maxf(cuts[seg.id]["cut_start_median"], stop_med)
 				else:
 					cuts[seg.id]["cut_end_lanes"] = maxf(cuts[seg.id]["cut_end_lanes"], stop_lanes)
 					cuts[seg.id]["cut_end_left"] = maxf(cuts[seg.id]["cut_end_left"], stop_edges)
 					cuts[seg.id]["cut_end_right"] = maxf(cuts[seg.id]["cut_end_right"], stop_edges)
+					cuts[seg.id]["cut_end_median"] = maxf(cuts[seg.id]["cut_end_median"], stop_med)
 
 	return cuts
 
@@ -583,12 +702,13 @@ func rebuild_geometry() -> void:
 		return
 
 	# Almacenes de geometría agrupados por material
-	var geom_data: Dictionary = {} # material_key -> { "vertices": PackedVector3Array, "normals": PackedVector3Array, "uvs": PackedVector2Array, "indices": PackedInt32Array }
+	var geom_data: Dictionary = {} # material_key -> { "vertices": ..., "normals": ..., "uvs": ..., "colors": ..., "indices": ... }
 	for mat_key in ProceduralRoadMaterials.get_all_material_keys():
 		geom_data[mat_key] = {
 			"vertices": PackedVector3Array(),
 			"normals": PackedVector3Array(),
 			"uvs": PackedVector2Array(),
+			"colors": PackedColorArray(),
 			"indices": PackedInt32Array(),
 			"index_offset": 0
 		}
@@ -651,9 +771,11 @@ func rebuild_geometry() -> void:
 
 			var has_sw_A: bool = segA.has_right_sidewalk if bA["is_start"] else segA.has_left_sidewalk
 			var sw_w_A: float = segA.right_sidewalk_width if bA["is_start"] else segA.left_sidewalk_width
+			var curb_color_A: Color = segA.right_curb_color if bA["is_start"] else segA.left_curb_color
 
 			var has_sw_B: bool = segB.has_left_sidewalk if bB["is_start"] else segB.has_right_sidewalk
 			var sw_w_B: float = segB.left_sidewalk_width if bB["is_start"] else segB.right_sidewalk_width
+			var curb_color_B: Color = segB.left_curb_color if bB["is_start"] else segB.right_curb_color
 
 			var half_w_A := segA.width * 0.5
 			var half_w_B := segB.width * 0.5
@@ -675,6 +797,8 @@ func rebuild_geometry() -> void:
 			var t_sw_B := t_road_B
 			var M_curb := M_road
 			var M_outer := M_road
+			var corner_R := 0.0
+			var d_T := 0.0
 
 			if has_sw_A or has_sw_B:
 				var eff_sw_A := sw_w_A if has_sw_A else sw_w_B
@@ -698,8 +822,24 @@ func rebuild_geometry() -> void:
 						M_curb = ep.position + bis * (max_dist * 0.85)
 
 					if has_sw_A and has_sw_B:
-						t_sw_A = clampf((M_outer - ep.position).dot(uA), t_road_A, segA_len)
-						t_sw_B = clampf((M_outer - ep.position).dot(uB), t_road_B, segB_len)
+						var dot_ab := clampf(uA.dot(uB), -0.99, 0.99)
+						var turn_angle := acos(-dot_ab)
+						var tan_half := tan(turn_angle * 0.5)
+						if tan_half < 0.05:
+							tan_half = 1.0
+
+						corner_R = DEFAULT_CORNER_RADIUS
+						var max_allowable_R := minf(segA_len * 0.28, segB_len * 0.28)
+						corner_R = clampf(corner_R, MIN_CORNER_RADIUS, maxf(MIN_CORNER_RADIUS, max_allowable_R))
+
+						d_T = corner_R * tan_half
+						var max_dT := minf(segA_len * 0.35, segB_len * 0.35)
+						if d_T > max_dT:
+							d_T = max_dT
+							corner_R = d_T / tan_half
+
+						t_sw_A = clampf(t_road_A + d_T, t_road_A, segA_len)
+						t_sw_B = clampf(t_road_B + d_T, t_road_B, segB_len)
 					elif has_sw_A and not has_sw_B:
 						var res_AB := _intersect_2d_lines(O_A0, uA, K_B0, uB)
 						var t_clear: float = (res_AB["point"] - ep.position).dot(uA) if res_AB["valid"] else t_road_A
@@ -737,11 +877,15 @@ func rebuild_geometry() -> void:
 				"half_w_A": half_w_A, "half_w_B": half_w_B,
 				"t_road_A": t_road_A, "t_road_B": t_road_B,
 				"t_sw_A": t_sw_A, "t_sw_B": t_sw_B,
+				"corner_R": corner_R if (has_sw_A and has_sw_B and not is_reflex and not is_acute_fork) else 0.0,
+				"d_T": d_T if (has_sw_A and has_sw_B and not is_reflex and not is_acute_fork) else 0.0,
 				"is_acute_fork": is_acute_fork,
 				"is_reflex": is_reflex,
 				"M_road": M_road,
 				"M_curb": M_curb,
-				"M_outer": M_outer
+				"M_outer": M_outer,
+				"curb_color_A": curb_color_A,
+				"curb_color_B": curb_color_B
 			})
 
 		# Colisión física del cruce (cilindro en el centro de la intersección)
@@ -781,13 +925,13 @@ func rebuild_geometry() -> void:
 		var c2 := p1 + right * half_w # Fin Derecha
 		var c3 := p1 - right * half_w # Fin Izquierda
 
-		_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_ASPHALT], c0, c1, c2, c3, 0.0, ROAD_HEIGHT)
+		_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_ASPHALT], c0, c1, c2, c3, FOUNDATION_DEPTH, ROAD_HEIGHT)
 
 		# A2. Camellón / Separador Central Integrado (Para calles de 3 carriles divididas)
 		if seg.road_type == RoadType.DIVIDED_MEDIAN_3LANE:
 			var seg_cuts_m: Dictionary = marking_cuts[seg.id]
-			var t_med_0: float = maxf(seg_cuts_m["cut_start_lanes"], 1.8)
-			var t_med_1: float = length - maxf(seg_cuts_m["cut_end_lanes"], 1.8)
+			var t_med_0: float = maxf(seg_cuts_m.get("cut_start_median", 0.0), 1.8)
+			var t_med_1: float = length - maxf(seg_cuts_m.get("cut_end_median", 0.0), 1.8)
 			var med_rad: float = MEDIAN_WIDTH_DIVIDED_3LANE * 0.5
 			var curb_w: float = CURB_WIDTH
 			var y_med: float = ROAD_HEIGHT + SIDEWALK_HEIGHT
@@ -808,7 +952,7 @@ func rebuild_geometry() -> void:
 				var mkb1 := p0 + fwd * tb_0 + right * (xm_left + curb_w)
 				var mkb2 := p0 + fwd * tb_1 + right * (xm_left + curb_w)
 				var mkb3 := p0 + fwd * tb_1 + right * xm_left
-				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_CURB], mkb0, mkb1, mkb2, mkb3, ROAD_HEIGHT, y_med)
+				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_CURB], mkb0, mkb1, mkb2, mkb3, ROAD_HEIGHT, y_med, seg.median_curb_color)
 
 				# 2. Relleno central (tierra / vegetación / losa de camellón)
 				var msw0 := mkb1
@@ -822,14 +966,14 @@ func rebuild_geometry() -> void:
 				var mkbr1 := p0 + fwd * tb_0 + right * xm_right
 				var mkbr2 := p0 + fwd * tb_1 + right * xm_right
 				var mkbr3 := msw2
-				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_CURB], mkbr0, mkbr1, mkbr2, mkbr3, ROAD_HEIGHT, y_med)
+				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_CURB], mkbr0, mkbr1, mkbr2, mkbr3, ROAD_HEIGHT, y_med, seg.median_curb_color)
 
 				# 4. Narices / Cabeceras redondeadas en ambos extremos
 				var cap_center_0 := p0 + fwd * tb_0 + right * xm_center
-				_append_median_cap(geom_data, cap_center_0, -fwd, right, med_rad, curb_w, ROAD_HEIGHT, y_med)
+				_append_median_cap(geom_data, cap_center_0, -fwd, right, med_rad, curb_w, ROAD_HEIGHT, y_med, 8, seg.median_curb_color)
 
 				var cap_center_1 := p0 + fwd * tb_1 + right * xm_center
-				_append_median_cap(geom_data, cap_center_1, fwd, right, med_rad, curb_w, ROAD_HEIGHT, y_med)
+				_append_median_cap(geom_data, cap_center_1, fwd, right, med_rad, curb_w, ROAD_HEIGHT, y_med, 8, seg.median_curb_color)
 
 				# 5. Colisión física del camellón
 				var col_med := CollisionShape3D.new()
@@ -963,6 +1107,28 @@ func rebuild_geometry() -> void:
 				if seg.has_right_sidewalk and has_right_edge and half_w > edge_inset + 0.3:
 					var pr0 := p0 + fwd * t_right_0 + right * (half_w - edge_inset)
 					var pr1 := p0 + fwd * t_right_1 + right * (half_w - edge_inset)
+					_append_continuous_line(geom_data[ProceduralRoadMaterials.KEY_WHITE_LINE], pr0, pr1, right, white_stripe_w, y_paint)
+
+			RoadType.RESIDENTIAL_3LANE:
+				# Calle residencial típica de colonia (3 carriles: 1 central para andar + 2 laterales de estacionamiento):
+				var park_w := LANE_WIDTH_RESIDENTIAL_PARKING if seg.width >= 8.5 else seg.width / 3.0
+				var x_park_l := -half_w + park_w # Límite cordón izquierdo (-1.75m del centro si w=9.0m)
+				var x_park_r := half_w - park_w  # Límite cordón derecho (+1.75m del centro si w=9.0m)
+
+				# Líneas blancas discontinuas delimitando el carril central de circulación del estacionamiento
+				if has_lane_markings:
+					_append_dashed_line(geom_data[ProceduralRoadMaterials.KEY_WHITE_LINE], p_lane_0 + right * x_park_l, p_lane_1 + right * x_park_l, right, white_stripe_w, y_paint)
+					_append_dashed_line(geom_data[ProceduralRoadMaterials.KEY_WHITE_LINE], p_lane_0 + right * x_park_r, p_lane_1 + right * x_park_r, right, white_stripe_w, y_paint)
+
+				# Líneas blancas continuas en las orillas pegadas a la banqueta
+				if has_left_edge and half_w > edge_inset + 0.5:
+					var pl0 := p0 + fwd * t_left_0 - right * (half_w - edge_inset)
+					var pl1 := p0 + fwd * t_left_1 - right * (half_w - edge_inset)
+					_append_continuous_line(geom_data[ProceduralRoadMaterials.KEY_WHITE_LINE], pl0, pl1, right, white_stripe_w, y_paint)
+				if has_right_edge and half_w > edge_inset + 0.5:
+					var pr0 := p0 + fwd * t_right_0 + right * (half_w - edge_inset)
+					var pr1 := p0 + fwd * t_right_1 + right * (half_w - edge_inset)
+					_append_continuous_line(geom_data[ProceduralRoadMaterials.KEY_WHITE_LINE], pr0, pr1, right, white_stripe_w, y_paint)
 			RoadType.DIVIDED_MEDIAN_3LANE:
 				var x_m_left := -MEDIAN_WIDTH_DIVIDED_3LANE * 0.5  # -1.00m
 				var x_m_right := MEDIAN_WIDTH_DIVIDED_3LANE * 0.5  # +1.00m
@@ -984,17 +1150,21 @@ func rebuild_geometry() -> void:
 					var pl1 := p0 + fwd * t_left_1 - right * (half_w - edge_inset)
 					_append_continuous_line(geom_data[ProceduralRoadMaterials.KEY_WHITE_LINE], pl0, pl1, right, white_stripe_w, y_paint)
 
-				# Línea blanca continua interior izquierda (junto al bordillo del camellón)
-				if has_lane_markings:
-					var p_med_l0 := p0 + fwd * t_lanes_0 + right * (x_m_left - edge_inset)
-					var p_med_l1 := p0 + fwd * t_lanes_1 + right * (x_m_left - edge_inset)
+				# Líneas blancas continuas interiores (junto al bordillo del camellón)
+				var t_med_c0: float = maxf(seg_cuts.get("cut_start_median", 0.0), 1.8)
+				var t_med_c1: float = length - maxf(seg_cuts.get("cut_end_median", 0.0), 1.8)
+				var t_med_line_0: float = maxf(t_lanes_0, t_med_c0)
+				var t_med_line_1: float = minf(t_lanes_1, t_med_c1)
+				if (t_med_line_1 - t_med_line_0) > 0.40:
+					var p_med_l0 := p0 + fwd * t_med_line_0 + right * (x_m_left - edge_inset)
+					var p_med_l1 := p0 + fwd * t_med_line_1 + right * (x_m_left - edge_inset)
 					_append_continuous_line(geom_data[ProceduralRoadMaterials.KEY_WHITE_LINE], p_med_l0, p_med_l1, right, white_stripe_w, y_paint)
 
 				# 2. Calzada derecha (3 carriles de 3.50m netos, total 10.50m: de +1.00m a +11.50m):
 				# Línea blanca continua interior derecha (junto al bordillo del camellón)
-				if has_lane_markings:
-					var p_med_r0 := p0 + fwd * t_lanes_0 + right * (x_m_right + edge_inset)
-					var p_med_r1 := p0 + fwd * t_lanes_1 + right * (x_m_right + edge_inset)
+				if (t_med_line_1 - t_med_line_0) > 0.40:
+					var p_med_r0 := p0 + fwd * t_med_line_0 + right * (x_m_right + edge_inset)
+					var p_med_r1 := p0 + fwd * t_med_line_1 + right * (x_m_right + edge_inset)
 					_append_continuous_line(geom_data[ProceduralRoadMaterials.KEY_WHITE_LINE], p_med_r0, p_med_r1, right, white_stripe_w, y_paint)
 
 				# Dos líneas blancas discontinuas divisorias:
@@ -1016,7 +1186,7 @@ func rebuild_geometry() -> void:
 			RoadType.RURAL_PLAIN_2LANE:
 				pass
 
-		# C. Banqueta Paralela Izquierda (recortada antes del cruce)
+		# C. Banqueta Paralela Izquierda (recortada antes del cruce, juntas elásticas exactas esquina-a-esquina)
 		if seg.has_left_sidewalk:
 			var sw := seg.left_sidewalk_width
 			var curb := CURB_WIDTH
@@ -1030,15 +1200,18 @@ func rebuild_geometry() -> void:
 				var skb1 := sp0 - right * (half_w + curb)
 				var skb2 := sp1 - right * (half_w + curb)
 				var skb3 := sp1 - right * half_w
-				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_CURB], skb1, skb0, skb3, skb2, 0.0, SIDEWALK_HEIGHT)
+				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_CURB], skb1, skb0, skb3, skb2, FOUNDATION_DEPTH, SIDEWALK_HEIGHT, seg.left_curb_color)
 
 				var ssw0 := skb1
 				var ssw1 := sp0 - right * (half_w + sw)
 				var ssw2 := sp1 - right * (half_w + sw)
 				var ssw3 := skb2
-				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], ssw1, ssw0, ssw3, ssw2, 0.0, SIDEWALK_HEIGHT)
+				var num_slabs_l := maxi(1, int(round(sw_len / TARGET_SIDEWALK_SLAB_LENGTH)))
+				var slab_len_l := sw_len / float(num_slabs_l)
+				var sw_uv_f_l := fwd / slab_len_l
+				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], ssw1, ssw0, ssw3, ssw2, FOUNDATION_DEPTH, SIDEWALK_HEIGHT, Color.WHITE, -right, sw_uv_f_l, skb0)
 
-		# D. Banqueta Paralela Derecha (recortada antes del cruce)
+		# D. Banqueta Paralela Derecha (recortada antes del cruce, juntas elásticas exactas esquina-a-esquina)
 		if seg.has_right_sidewalk:
 			var sw := seg.right_sidewalk_width
 			var curb := CURB_WIDTH
@@ -1052,13 +1225,16 @@ func rebuild_geometry() -> void:
 				var skb1 := sp0 + right * (half_w + curb)
 				var skb2 := sp1 + right * (half_w + curb)
 				var skb3 := sp1 + right * half_w
-				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_CURB], skb0, skb1, skb2, skb3, 0.0, SIDEWALK_HEIGHT)
+				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_CURB], skb0, skb1, skb2, skb3, FOUNDATION_DEPTH, SIDEWALK_HEIGHT, seg.right_curb_color)
 
 				var ssw0 := skb1
 				var ssw1 := sp0 + right * (half_w + sw)
 				var ssw2 := sp1 + right * (half_w + sw)
 				var ssw3 := skb2
-				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], ssw0, ssw1, ssw2, ssw3, 0.0, SIDEWALK_HEIGHT)
+				var num_slabs_r := maxi(1, int(round(sw_len / TARGET_SIDEWALK_SLAB_LENGTH)))
+				var slab_len_r := sw_len / float(num_slabs_r)
+				var sw_uv_f_r := fwd / slab_len_r
+				_append_oriented_slab(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], ssw0, ssw1, ssw2, ssw3, FOUNDATION_DEPTH, SIDEWALK_HEIGHT, Color.WHITE, right, sw_uv_f_r, skb0)
 
 		# E. Colisión física del tramo recto
 		var col := CollisionShape3D.new()
@@ -1094,6 +1270,10 @@ func rebuild_geometry() -> void:
 		if cj["has_sw_A"] and cj["has_sw_B"]:
 			var M_curb: Vector3 = cj["M_curb"]
 			var M_outer: Vector3 = cj["M_outer"]
+			var c_col_A: Color = cj.get("curb_color_A", Color(1.0, 1.0, 1.0, 0.0))
+			var c_col_B: Color = cj.get("curb_color_B", Color(1.0, 1.0, 1.0, 0.0))
+			# Losa de esquina con alpha=0: el shader suprime líneas diagonales y mantiene textura de concreto 1:1 limpia
+			var sw_corner_col := Color(1.0, 1.0, 1.0, 0.0)
 
 			if not cj.get("is_reflex", false):
 				var P_road_A: Vector3 = E + uA * cj["t_sw_A"] + rA * cj["half_w_A"]
@@ -1104,22 +1284,68 @@ func rebuild_geometry() -> void:
 				var P_curb_B: Vector3 = E + uB * cj["t_sw_B"] + lB * (cj["half_w_B"] + CURB_WIDTH)
 				var P_outer_B: Vector3 = E + uB * cj["t_sw_B"] + lB * (cj["half_w_B"] + cj["sw_w_B"])
 
-				# Bordillos verticales mirando a la calle desde el vértice común M_road
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], P_road_A, M_road, 0.0, SIDEWALK_HEIGHT)
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_road_B, 0.0, SIDEWALK_HEIGHT)
+				var c_R: float = cj.get("corner_R", 0.0)
+				if c_R > 0.5:
+					# ESQUINA REDONDEADA PROCEDURAL (+0 Draw Calls por Hardware Batching)
+					# Genera un arco circular sutil y realista tangente entre la Vía A y la Vía B
+					var T_A := P_road_A
+					var T_B := P_road_B
+					var C_arc := T_A + rA * c_R
+					var num_steps := 6
 
-				# Tapa horizontal superior del bordillo
-				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_road_A, P_curb_A, M_curb, SIDEWALK_HEIGHT)
-				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, M_curb, P_curb_B, P_road_B, SIDEWALK_HEIGHT)
+					var pts_road: Array[Vector3] = []
+					var pts_curb: Array[Vector3] = []
 
-				# Losa de concreto superior de la isleta divisoria
-				if P_outer_A.distance_squared_to(P_outer_B) < 0.01:
-					_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, P_curb_A, M_outer, SIDEWALK_HEIGHT)
-					_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, M_outer, P_curb_B, SIDEWALK_HEIGHT)
+					for k in range(num_steps + 1):
+						var s := float(k) / float(num_steps)
+						var dir_k := ((-rA) * (1.0 - s) + (-lB) * s).normalized()
+						# dir_k apunta desde el centro del círculo hacia la calle
+						pts_road.append(C_arc + dir_k * c_R)
+						pts_curb.append(C_arc + dir_k * (c_R - CURB_WIDTH))
+
+					for k in range(num_steps):
+						var r0: Vector3 = pts_road[k]
+						var r1: Vector3 = pts_road[k + 1]
+						var c0: Vector3 = pts_curb[k]
+						var c1: Vector3 = pts_curb[k + 1]
+						var arc_curb_col: Color = c_col_A if k < int(num_steps / 2) else c_col_B
+
+						# 1. Bordillo vertical curvo mirando al asfalto
+						_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], r1, r0, ROAD_HEIGHT, SIDEWALK_HEIGHT, arc_curb_col)
+
+						# 2. Tapa horizontal superior del bordillo curvo
+						_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_CURB], r0, r1, c1, c0, SIDEWALK_HEIGHT, arc_curb_col)
+
+						# 3. Relleno de asfalto en el abanico entre la curva y el vértice M_road
+						_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_ASPHALT], M_road, r0, r1, ROAD_HEIGHT)
+
+					# 4. Losa de concreto superior de la banqueta sellando la esquina
+					# Triangulación en abanico desde M_outer: conecta sin fisuras con banqueta A, B y bordillo curvo
+					_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_outer, P_outer_A, pts_curb[0], SIDEWALK_HEIGHT, sw_corner_col)
+					for k in range(num_steps):
+						_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_outer, pts_curb[k], pts_curb[k + 1], SIDEWALK_HEIGHT, sw_corner_col)
+					_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_outer, pts_curb[num_steps], P_outer_B, SIDEWALK_HEIGHT, sw_corner_col)
+
+					# 5. Caras exteriores verticales de la banqueta hacia el terreno
+					_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_outer_A, M_outer, FOUNDATION_DEPTH, SIDEWALK_HEIGHT)
+					_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_outer, P_outer_B, FOUNDATION_DEPTH, SIDEWALK_HEIGHT)
 				else:
-					_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, P_curb_A, P_outer_A, SIDEWALK_HEIGHT)
-					_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, P_outer_A, P_outer_B, P_curb_B, SIDEWALK_HEIGHT)
-					_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_outer_A, P_outer_B, 0.0, SIDEWALK_HEIGHT)
+					# Bordillos verticales mirando a la calle desde el vértice común M_road
+					_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], P_road_A, M_road, ROAD_HEIGHT, SIDEWALK_HEIGHT, c_col_A)
+					_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_road_B, ROAD_HEIGHT, SIDEWALK_HEIGHT, c_col_B)
+
+					# Tapa horizontal superior del bordillo
+					_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_road_A, P_curb_A, M_curb, SIDEWALK_HEIGHT, c_col_A)
+					_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, M_curb, P_curb_B, P_road_B, SIDEWALK_HEIGHT, c_col_B)
+
+					# Losa de concreto superior de la isleta divisoria
+					if P_outer_A.distance_squared_to(P_outer_B) < 0.01:
+						_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, P_curb_A, M_outer, SIDEWALK_HEIGHT, sw_corner_col)
+						_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, M_outer, P_curb_B, SIDEWALK_HEIGHT, sw_corner_col)
+					else:
+						_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, P_curb_A, P_outer_A, SIDEWALK_HEIGHT, sw_corner_col)
+						_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, P_outer_A, P_outer_B, P_curb_B, SIDEWALK_HEIGHT, sw_corner_col)
+						_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_outer_A, P_outer_B, FOUNDATION_DEPTH, SIDEWALK_HEIGHT)
 			else:
 				# ESQUINA OBTUSA / GIRO DE CALLE:
 				# Las banquetas rectas terminan en t_road_A y t_road_B.
@@ -1131,18 +1357,20 @@ func rebuild_geometry() -> void:
 				var P_outer_B: Vector3 = E + uB * cj["t_road_B"] + lB * (cj["half_w_B"] + cj["sw_w_B"])
 
 				# Tapa de bordillo en la esquina
-				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_curb_A, M_curb, SIDEWALK_HEIGHT)
-				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, M_curb, P_curb_B, SIDEWALK_HEIGHT)
+				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_curb_A, M_curb, SIDEWALK_HEIGHT, c_col_A)
+				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, M_curb, P_curb_B, SIDEWALK_HEIGHT, c_col_B)
 
 				# Losa de concreto superior de la banqueta envolviendo la esquina
-				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, P_curb_A, P_outer_A, M_outer, SIDEWALK_HEIGHT)
-				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, M_outer, P_outer_B, P_curb_B, SIDEWALK_HEIGHT)
+				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, P_curb_A, P_outer_A, M_outer, SIDEWALK_HEIGHT, sw_corner_col)
+				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_curb, M_outer, P_outer_B, P_curb_B, SIDEWALK_HEIGHT, sw_corner_col)
 
 				# Caras exteriores verticales de la banqueta hacia el terreno
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_outer_A, M_outer, 0.0, SIDEWALK_HEIGHT)
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_outer, P_outer_B, 0.0, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_outer_A, M_outer, FOUNDATION_DEPTH, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], M_outer, P_outer_B, FOUNDATION_DEPTH, SIDEWALK_HEIGHT)
 
 		elif cj["has_sw_A"] and not cj["has_sw_B"]:
+			var c_col_A_only: Color = cj.get("curb_color_A", Color(1.0, 1.0, 1.0, 0.0))
+			var sw_corner_col_a := Color(1.0, 1.0, 1.0, 0.0)
 			if not is_acute_fork:
 				var P_curb_A: Vector3 = E + uA * cj["t_road_A"] + rA * (cj["half_w_A"] + CURB_WIDTH)
 				var P_outer_A: Vector3 = E + uA * cj["t_road_A"] + rA * (cj["half_w_A"] + cj["sw_w_A"])
@@ -1153,16 +1381,16 @@ func rebuild_geometry() -> void:
 				var P_B_curb: Vector3 = res_curb["point"] if res_curb["valid"] else (M_road + P_B_outer) * 0.5
 
 				# 1. Bordillo vertical hacia el asfalto de la Vía B desde el vértice de la esquina
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_B_outer, 0.0, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_B_outer, ROAD_HEIGHT, SIDEWALK_HEIGHT, c_col_A_only)
 
 				# 2. Tapa de bordillo en la esquina
-				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_curb_A, P_B_curb, SIDEWALK_HEIGHT)
+				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_curb_A, P_B_curb, SIDEWALK_HEIGHT, c_col_A_only)
 
 				# 3. Losa de concreto sellando hasta el borde de la Vía B
-				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_B_curb, P_curb_A, P_outer_A, P_B_outer, SIDEWALK_HEIGHT)
+				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_B_curb, P_curb_A, P_outer_A, P_B_outer, SIDEWALK_HEIGHT, sw_corner_col_a)
 
 				# 4. Cara exterior hacia el terreno
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_outer_A, P_B_outer, 0.0, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_outer_A, P_B_outer, FOUNDATION_DEPTH, SIDEWALK_HEIGHT)
 			else:
 				var P_road_A: Vector3 = E + uA * cj["t_sw_A"] + rA * cj["half_w_A"]
 				var P_curb_A: Vector3 = E + uA * cj["t_sw_A"] + rA * (cj["half_w_A"] + CURB_WIDTH)
@@ -1173,14 +1401,16 @@ func rebuild_geometry() -> void:
 				var P_B_curb: Vector3 = res_curb["point"] if res_curb["valid"] else (M_road + P_outer_A) * 0.5
 
 				# 1. Bordillo vertical hacia el asfalto de la Vía A
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], P_road_A, M_road, 0.0, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], P_road_A, M_road, ROAD_HEIGHT, SIDEWALK_HEIGHT, c_col_A_only)
 				# 2. Bordillo vertical hacia el asfalto de la Vía B
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_outer_A, 0.0, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_outer_A, ROAD_HEIGHT, SIDEWALK_HEIGHT, c_col_A_only)
 				# 3. Tapa superior del bordillo
-				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_road_A, P_curb_A, P_B_curb, SIDEWALK_HEIGHT)
+				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_road_A, P_curb_A, P_B_curb, SIDEWALK_HEIGHT, c_col_A_only)
 				# 4. Losa de concreto de la banqueta
-				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_B_curb, P_curb_A, P_outer_A, SIDEWALK_HEIGHT)
+				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_B_curb, P_curb_A, P_outer_A, SIDEWALK_HEIGHT, sw_corner_col_a)
 		elif not cj["has_sw_A"] and cj["has_sw_B"]:
+			var c_col_B_only: Color = cj.get("curb_color_B", Color(1.0, 1.0, 1.0, 0.0))
+			var sw_corner_col_b := Color(1.0, 1.0, 1.0, 0.0)
 			if not is_acute_fork:
 				var P_curb_B: Vector3 = E + uB * cj["t_road_B"] + lB * (cj["half_w_B"] + CURB_WIDTH)
 				var P_outer_B: Vector3 = E + uB * cj["t_road_B"] + lB * (cj["half_w_B"] + cj["sw_w_B"])
@@ -1191,16 +1421,16 @@ func rebuild_geometry() -> void:
 				var P_A_curb: Vector3 = res_curb["point"] if res_curb["valid"] else (M_road + P_A_outer) * 0.5
 
 				# 1. Bordillo vertical hacia el asfalto de la Vía A desde el vértice de la esquina
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], P_A_outer, M_road, 0.0, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], P_A_outer, M_road, ROAD_HEIGHT, SIDEWALK_HEIGHT, c_col_B_only)
 
 				# 2. Tapa de bordillo en la esquina
-				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_A_curb, P_curb_B, SIDEWALK_HEIGHT)
+				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_A_curb, P_curb_B, SIDEWALK_HEIGHT, c_col_B_only)
 
 				# 3. Losa de concreto sellando hasta el borde de la Vía A
-				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_A_curb, P_A_outer, P_outer_B, P_curb_B, SIDEWALK_HEIGHT)
+				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_A_curb, P_A_outer, P_outer_B, P_curb_B, SIDEWALK_HEIGHT, sw_corner_col_b)
 
 				# 4. Cara exterior hacia el terreno
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_outer_B, P_A_outer, 0.0, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_outer_B, P_A_outer, FOUNDATION_DEPTH, SIDEWALK_HEIGHT)
 			else:
 				var P_road_B: Vector3 = E + uB * cj["t_sw_B"] + lB * cj["half_w_B"]
 				var P_curb_B: Vector3 = E + uB * cj["t_sw_B"] + lB * (cj["half_w_B"] + CURB_WIDTH)
@@ -1211,13 +1441,13 @@ func rebuild_geometry() -> void:
 				var P_A_curb: Vector3 = res_curb["point"] if res_curb["valid"] else (M_road + P_outer_B) * 0.5
 
 				# 1. Bordillo vertical hacia el asfalto de la Vía B
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_road_B, 0.0, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_road_B, ROAD_HEIGHT, SIDEWALK_HEIGHT, c_col_B_only)
 				# 2. Bordillo vertical hacia el asfalto de la Vía A
-				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], P_outer_B, M_road, 0.0, SIDEWALK_HEIGHT)
+				_append_vertical_strip(geom_data[ProceduralRoadMaterials.KEY_CURB], P_outer_B, M_road, ROAD_HEIGHT, SIDEWALK_HEIGHT, c_col_B_only)
 				# 3. Tapa superior del bordillo
-				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_A_curb, P_curb_B, P_road_B, SIDEWALK_HEIGHT)
+				_append_quad_top(geom_data[ProceduralRoadMaterials.KEY_CURB], M_road, P_A_curb, P_curb_B, P_road_B, SIDEWALK_HEIGHT, c_col_B_only)
 				# 4. Losa de concreto de la banqueta
-				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_A_curb, P_outer_B, P_curb_B, SIDEWALK_HEIGHT)
+				_append_triangle_top(geom_data[ProceduralRoadMaterials.KEY_SIDEWALK], P_A_curb, P_outer_B, P_curb_B, SIDEWALK_HEIGHT, sw_corner_col_b)
 
 	# Construir ArrayMesh unificado
 	var mesh := ArrayMesh.new()
@@ -1232,6 +1462,7 @@ func rebuild_geometry() -> void:
 		surface_arrays[Mesh.ARRAY_VERTEX] = verts
 		surface_arrays[Mesh.ARRAY_NORMAL] = data["normals"]
 		surface_arrays[Mesh.ARRAY_TEX_UV] = data["uvs"]
+		surface_arrays[Mesh.ARRAY_COLOR] = data["colors"]
 		surface_arrays[Mesh.ARRAY_INDEX] = data["indices"]
 
 		var surf_idx := mesh.get_surface_count()
@@ -1254,10 +1485,24 @@ static func _intersect_2d_lines(p1: Vector3, d1: Vector3, p2: Vector3, d2: Vecto
 	return {"valid": true, "point": p1 + d1 * t1}
 
 
+static func _get_canonical_uv_axes(fwd_dir: Vector3) -> Dictionary:
+	var u_fwd := Vector3(fwd_dir.x, 0.0, fwd_dir.z)
+	if u_fwd.length_squared() < 0.0001:
+		u_fwd = Vector3.BACK
+	else:
+		u_fwd = u_fwd.normalized()
+
+	if u_fwd.z < -0.001 or (absf(u_fwd.z) <= 0.001 and u_fwd.x < 0.0):
+		u_fwd = -u_fwd
+	var u_right := Vector3(-u_fwd.z, 0.0, u_fwd.x).normalized()
+	return { "right": u_right, "fwd": u_fwd }
+
+
 static func _append_vertical_strip(
 	data: Dictionary,
 	p0: Vector3, p1: Vector3,
-	y_min: float, y_max: float
+	y_min: float, y_max: float,
+	v_color: Color = Color.WHITE
 ) -> void:
 	var delta := p1 - p0
 	if delta.length_squared() < 0.0001:
@@ -1268,18 +1513,23 @@ static func _append_vertical_strip(
 	var v1 := Vector3(p1.x, y_min, p1.z)
 	var v2 := Vector3(p1.x, y_max, p1.z)
 	var v3 := Vector3(p0.x, y_max, p0.z)
-	_append_quad_3d(data, v0, v1, v2, v3, normal)
+	_append_quad_3d(data, v0, v1, v2, v3, normal, v_color)
 
 
 static func _append_triangle(
 	data: Dictionary,
 	v0: Vector3, v1: Vector3, v2: Vector3,
-	y_pos: float, normal: Vector3
+	y_pos: float, normal: Vector3,
+	v_color: Color = Color.WHITE,
+	uv_right: Vector3 = Vector3.RIGHT,
+	uv_fwd: Vector3 = Vector3.BACK,
+	uv_origin: Vector3 = Vector3.ZERO
 ) -> void:
 	var base: int = data["index_offset"]
 	var verts: PackedVector3Array = data["vertices"]
 	var norms: PackedVector3Array = data["normals"]
 	var uvs: PackedVector2Array = data["uvs"]
+	var colors: PackedColorArray = data["colors"]
 	var indices: PackedInt32Array = data["indices"]
 
 	verts.append(Vector3(v0.x, y_pos, v0.z))
@@ -1290,9 +1540,16 @@ static func _append_triangle(
 	norms.append(normal)
 	norms.append(normal)
 
-	uvs.append(Vector2(v0.x, v0.z))
-	uvs.append(Vector2(v1.x, v1.z))
-	uvs.append(Vector2(v2.x, v2.z))
+	var r0 := v0 - uv_origin
+	var r1 := v1 - uv_origin
+	var r2 := v2 - uv_origin
+	uvs.append(Vector2(r0.dot(uv_right), r0.dot(uv_fwd)))
+	uvs.append(Vector2(r1.dot(uv_right), r1.dot(uv_fwd)))
+	uvs.append(Vector2(r2.dot(uv_right), r2.dot(uv_fwd)))
+
+	colors.append(v_color)
+	colors.append(v_color)
+	colors.append(v_color)
 
 	indices.append(base + 0)
 	indices.append(base + 1)
@@ -1310,7 +1567,8 @@ static func _append_median_cap(
 	curb_w: float,
 	y_min: float,
 	y_max: float,
-	num_segments: int = 8
+	num_segments: int = 8,
+	curb_color: Color = Color(1.0, 1.0, 1.0, 0.0)
 ) -> void:
 	var curb_data: Dictionary = geom_data[ProceduralRoadMaterials.KEY_CURB]
 	var median_data: Dictionary = geom_data[ProceduralRoadMaterials.KEY_MEDIAN]
@@ -1329,10 +1587,10 @@ static func _append_median_cap(
 		var p_in1 := center + dir1 * inner_radius
 
 		# 1. Cara vertical del bordillo exterior hacia el asfalto
-		_append_vertical_strip(curb_data, p_out0, p_out1, y_min, y_max)
+		_append_vertical_strip(curb_data, p_out0, p_out1, y_min, y_max, curb_color)
 
 		# 2. Tapa horizontal superior del bordillo
-		_append_quad_top(curb_data, p_out0, p_out1, p_in1, p_in0, y_max)
+		_append_quad_top(curb_data, p_out0, p_out1, p_in1, p_in0, y_max, curb_color)
 
 		# 3. Relleno interior superior (tierra / vegetación / losa de camellón)
 		_append_triangle_top(median_data, center, p_in0, p_in1, y_max)
@@ -1341,7 +1599,11 @@ static func _append_median_cap(
 static func _append_quad_top(
 	data: Dictionary,
 	v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
-	y_pos: float
+	y_pos: float,
+	v_color: Color = Color.WHITE,
+	uv_right: Vector3 = Vector3.RIGHT,
+	uv_fwd: Vector3 = Vector3.BACK,
+	uv_origin: Vector3 = Vector3.ZERO
 ) -> void:
 	var cp := (v1 - v0).cross(v2 - v0)
 	if cp.length_squared() < 0.0001:
@@ -1349,73 +1611,86 @@ static func _append_quad_top(
 		if cp.length_squared() < 0.0001:
 			return
 	if cp.y < 0.0:
-		_append_quad(data, v0, v3, v2, v1, y_pos, Vector3.UP)
+		_append_quad(data, v0, v3, v2, v1, y_pos, Vector3.UP, v_color, uv_right, uv_fwd, uv_origin)
 	else:
-		_append_quad(data, v0, v1, v2, v3, y_pos, Vector3.UP)
+		_append_quad(data, v0, v1, v2, v3, y_pos, Vector3.UP, v_color, uv_right, uv_fwd, uv_origin)
 
 
 static func _append_triangle_top(
 	data: Dictionary,
 	v0: Vector3, v1: Vector3, v2: Vector3,
-	y_pos: float
+	y_pos: float,
+	v_color: Color = Color.WHITE,
+	uv_right: Vector3 = Vector3.RIGHT,
+	uv_fwd: Vector3 = Vector3.BACK,
+	uv_origin: Vector3 = Vector3.ZERO
 ) -> void:
 	var cp := (v1 - v0).cross(v2 - v0)
 	if cp.length_squared() < 0.0001:
 		return
 	if cp.y < 0.0:
-		_append_triangle(data, v0, v2, v1, y_pos, Vector3.UP)
+		_append_triangle(data, v0, v2, v1, y_pos, Vector3.UP, v_color, uv_right, uv_fwd, uv_origin)
 	else:
-		_append_triangle(data, v0, v1, v2, y_pos, Vector3.UP)
+		_append_triangle(data, v0, v1, v2, y_pos, Vector3.UP, v_color, uv_right, uv_fwd, uv_origin)
 
 
 static func _append_oriented_slab(
 	data: Dictionary,
 	c0: Vector3, c1: Vector3, c2: Vector3, c3: Vector3,
-	y_min: float, y_max: float
+	y_min: float, y_max: float,
+	v_color: Color = Color.WHITE,
+	uv_right: Vector3 = Vector3.RIGHT,
+	uv_fwd: Vector3 = Vector3.BACK,
+	uv_origin: Vector3 = Vector3.ZERO
 ) -> void:
 	# 6 Caras orientadas: Top, Bottom, Inicio (c0-c1), Fin (c2-c3), Lado 1 (c0-c3), Lado 2 (c1-c2)
 	# Top
-	_append_quad_top(data, Vector3(c0.x, y_max, c0.z), Vector3(c1.x, y_max, c1.z), Vector3(c2.x, y_max, c2.z), Vector3(c3.x, y_max, c3.z), y_max)
+	_append_quad_top(data, Vector3(c0.x, y_max, c0.z), Vector3(c1.x, y_max, c1.z), Vector3(c2.x, y_max, c2.z), Vector3(c3.x, y_max, c3.z), y_max, v_color, uv_right, uv_fwd, uv_origin)
 	# Bottom
-	_append_quad(data, Vector3(c3.x, y_min, c3.z), Vector3(c2.x, y_min, c2.z), Vector3(c1.x, y_min, c1.z), Vector3(c0.x, y_min, c0.z), y_min, Vector3.DOWN)
+	_append_quad(data, Vector3(c3.x, y_min, c3.z), Vector3(c2.x, y_min, c2.z), Vector3(c1.x, y_min, c1.z), Vector3(c0.x, y_min, c0.z), y_min, Vector3.DOWN, v_color, uv_right, uv_fwd, uv_origin)
 
 	# Cara frontal (Inicio c0 -> c1)
 	var fwd_n := ((c1 - c0).cross(Vector3.UP)).normalized()
 	_append_quad_3d(data,
 		Vector3(c1.x, y_min, c1.z), Vector3(c0.x, y_min, c0.z),
 		Vector3(c0.x, y_max, c0.z), Vector3(c1.x, y_max, c1.z),
-		fwd_n
+		fwd_n, v_color
 	)
 	# Cara trasera (Fin c2 -> c3)
 	_append_quad_3d(data,
 		Vector3(c3.x, y_min, c3.z), Vector3(c2.x, y_min, c2.z),
 		Vector3(c2.x, y_max, c2.z), Vector3(c3.x, y_max, c3.z),
-		-fwd_n
+		-fwd_n, v_color
 	)
 	# Cara lateral Izquierda (c0 -> c3)
 	var left_n := ((c3 - c0).cross(Vector3.UP)).normalized()
 	_append_quad_3d(data,
 		Vector3(c0.x, y_min, c0.z), Vector3(c3.x, y_min, c3.z),
 		Vector3(c3.x, y_max, c3.z), Vector3(c0.x, y_max, c0.z),
-		left_n
+		left_n, v_color
 	)
 	# Cara lateral Derecha (c1 -> c2)
 	_append_quad_3d(data,
 		Vector3(c2.x, y_min, c2.z), Vector3(c1.x, y_min, c1.z),
 		Vector3(c1.x, y_max, c1.z), Vector3(c2.x, y_max, c2.z),
-		-left_n
+		-left_n, v_color
 	)
 
 
 static func _append_quad(
 	data: Dictionary,
 	v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
-	y_pos: float, normal: Vector3
+	y_pos: float, normal: Vector3,
+	v_color: Color = Color.WHITE,
+	uv_right: Vector3 = Vector3.RIGHT,
+	uv_fwd: Vector3 = Vector3.BACK,
+	uv_origin: Vector3 = Vector3.ZERO
 ) -> void:
 	var base: int = data["index_offset"]
 	var verts: PackedVector3Array = data["vertices"]
 	var norms: PackedVector3Array = data["normals"]
 	var uvs: PackedVector2Array = data["uvs"]
+	var colors: PackedColorArray = data["colors"]
 	var indices: PackedInt32Array = data["indices"]
 
 	var p0 := Vector3(v0.x, y_pos, v0.z)
@@ -1433,10 +1708,19 @@ static func _append_quad(
 	norms.append(normal)
 	norms.append(normal)
 
-	uvs.append(Vector2(v0.x, v0.z))
-	uvs.append(Vector2(v1.x, v1.z))
-	uvs.append(Vector2(v2.x, v2.z))
-	uvs.append(Vector2(v3.x, v3.z))
+	var r0 := v0 - uv_origin
+	var r1 := v1 - uv_origin
+	var r2 := v2 - uv_origin
+	var r3 := v3 - uv_origin
+	uvs.append(Vector2(r0.dot(uv_right), r0.dot(uv_fwd)))
+	uvs.append(Vector2(r1.dot(uv_right), r1.dot(uv_fwd)))
+	uvs.append(Vector2(r2.dot(uv_right), r2.dot(uv_fwd)))
+	uvs.append(Vector2(r3.dot(uv_right), r3.dot(uv_fwd)))
+
+	colors.append(v_color)
+	colors.append(v_color)
+	colors.append(v_color)
+	colors.append(v_color)
 
 	indices.append(base + 0)
 	indices.append(base + 1)
@@ -1451,12 +1735,14 @@ static func _append_quad(
 static func _append_quad_3d(
 	data: Dictionary,
 	v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
-	normal: Vector3
+	normal: Vector3,
+	v_color: Color = Color.WHITE
 ) -> void:
 	var base: int = data["index_offset"]
 	var verts: PackedVector3Array = data["vertices"]
 	var norms: PackedVector3Array = data["normals"]
 	var uvs: PackedVector2Array = data["uvs"]
+	var colors: PackedColorArray = data["colors"]
 	var indices: PackedInt32Array = data["indices"]
 
 	verts.append(v0)
@@ -1473,6 +1759,11 @@ static func _append_quad_3d(
 	uvs.append(Vector2(v1.x + v1.z, v1.y))
 	uvs.append(Vector2(v2.x + v2.z, v2.y))
 	uvs.append(Vector2(v3.x + v3.z, v3.y))
+
+	colors.append(v_color)
+	colors.append(v_color)
+	colors.append(v_color)
+	colors.append(v_color)
 
 	indices.append(base + 0)
 	indices.append(base + 1)
@@ -1571,8 +1862,8 @@ func get_streetlight_transforms_for_segment(seg_id: int) -> Array[Transform3D]:
 			var x_m_center := 0.0
 			var y_pos := ROAD_HEIGHT + SIDEWALK_HEIGHT
 
-			var t_med_0: float = maxf(seg_cuts["cut_start_lanes"], 1.8) + (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
-			var t_med_1: float = length - maxf(seg_cuts["cut_end_lanes"], 1.8) - (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
+			var t_med_0: float = maxf(seg_cuts.get("cut_start_median", 0.0), 1.8) + (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
+			var t_med_1: float = length - maxf(seg_cuts.get("cut_end_median", 0.0), 1.8) - (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
 
 			var t_first: float = t_med_0 + STREETLIGHT_SAFETY_MARGIN
 			var t_last: float = t_med_1 - STREETLIGHT_SAFETY_MARGIN
@@ -1607,13 +1898,14 @@ func get_streetlight_transforms_for_segment(seg_id: int) -> Array[Transform3D]:
 				var step: float = usable_dist / float(spans)
 				for i in range(count):
 					var t: float = t_first + float(i) * step
-					# Alternar lado izquierdo y derecho si ambas banquetas existen
-					var side_offset: float = (half_w + 0.60)
+					# Alternar lado izquierdo y derecho colocando el poste junto a la guarnición para despejar el paso peatonal
+					var right_offset: float = half_w + clampf(CURB_WIDTH + 0.25, CURB_WIDTH + 0.10, maxf(CURB_WIDTH + 0.10, seg.right_sidewalk_width * 0.45))
+					var left_offset: float = half_w + clampf(CURB_WIDTH + 0.25, CURB_WIDTH + 0.10, maxf(CURB_WIDTH + 0.10, seg.left_sidewalk_width * 0.45))
 					if seg.has_right_sidewalk and (i % 2 == 0 or not seg.has_left_sidewalk):
-						var pos := p0 + fwd * t + right * side_offset + Vector3(0.0, y_pos, 0.0)
+						var pos := p0 + fwd * t + right * right_offset + Vector3(0.0, y_pos, 0.0)
 						transforms.append(Transform3D(seg_basis, pos))
 					elif seg.has_left_sidewalk:
-						var pos := p0 + fwd * t - right * side_offset + Vector3(0.0, y_pos, 0.0)
+						var pos := p0 + fwd * t - right * left_offset + Vector3(0.0, y_pos, 0.0)
 						transforms.append(Transform3D(seg_basis, pos))
 
 	return transforms
@@ -1850,8 +2142,8 @@ func get_median_tree_transforms_for_segment(seg_id: int) -> Array[Transform3D]:
 		"cut_end_lanes": 0.0,
 	})
 
-	var t_med_0: float = maxf(seg_cuts["cut_start_lanes"], 1.8) + (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
-	var t_med_1: float = length - maxf(seg_cuts["cut_end_lanes"], 1.8) - (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
+	var t_med_0: float = maxf(seg_cuts.get("cut_start_median", 0.0), 1.8) + (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
+	var t_med_1: float = length - maxf(seg_cuts.get("cut_end_median", 0.0), 1.8) - (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
 	var y_pos := ROAD_HEIGHT + SIDEWALK_HEIGHT
 
 	# Obtener posiciones de postes para no plantar un árbol encima de una luminaria
@@ -1894,17 +2186,25 @@ func get_median_tree_transforms_for_segment(seg_id: int) -> Array[Transform3D]:
 
 
 ## Instancia árboles en los camellones usando ÚNICA Y EXCLUSIVAMENTE ProceduralTree (Regla AGENTS.md)
-func spawn_median_trees(parent_node: Node3D, profile_id: String = "classic_oak", target_seg_id: int = -1) -> Array[Node3D]:
+func spawn_median_trees(parent_node: Node3D, profile_id: String = "classic_oak", target_seg_id: int = -1, defer_tree_requests: Variant = null) -> Array[Node3D]:
 	var spawned: Array[Node3D] = []
 	var seg_list: Array = [target_seg_id] if target_seg_id != -1 else _segments.keys()
 	for seg_id in seg_list:
 		var xforms := get_median_tree_transforms_for_segment(seg_id)
 		for xf in xforms:
+			if defer_tree_requests is Array:
+				(defer_tree_requests as Array).append({
+					"pos": xf.origin,
+					"profile_id": profile_id,
+					"scale": 1.0,
+					"rotation_y": xf.basis.get_euler().y
+				})
+				continue
 			var tree: Node3D = PROCEDURAL_TREE_SCRIPT.new()
 			tree.set("profile_id", profile_id)
 			tree.set("tree_seed", randi())
 			parent_node.add_child(tree)
-			tree.global_transform = xf
+			tree.transform = xf
 			spawned.append(tree)
 	return spawned
 
@@ -1946,8 +2246,8 @@ func get_median_planter_transforms_for_segment(seg_id: int) -> Array[Transform3D
 		"cut_end_lanes": 0.0,
 	})
 
-	var t_med_0: float = maxf(seg_cuts["cut_start_lanes"], 1.8) + (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
-	var t_med_1: float = length - maxf(seg_cuts["cut_end_lanes"], 1.8) - (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
+	var t_med_0: float = maxf(seg_cuts.get("cut_start_median", 0.0), 1.8) + (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
+	var t_med_1: float = length - maxf(seg_cuts.get("cut_end_median", 0.0), 1.8) - (MEDIAN_WIDTH_DIVIDED_3LANE * 0.5)
 	var y_pos := ROAD_HEIGHT + SIDEWALK_HEIGHT
 
 	# Puntos de referencia de luminarias GPU en el camellón
@@ -2013,9 +2313,15 @@ func get_all_median_planter_transforms() -> Array[Transform3D]:
 	return all_xf
 
 
+static var _planter_concrete_mat: StandardMaterial3D = null
+static var _planter_soil_mat: StandardMaterial3D = null
+static var _planter_box_mesh: BoxMesh = null
+static var _planter_soil_mesh: BoxMesh = null
+
+
 ## Instancia macetas cuadradas mediante GPU Hardware Instancing (MultiMeshInstance3D)
 ## con cajón de cantera/concreto, tierra vegetal y vegetación ProceduralTree (shrub_sapling).
-func spawn_median_planters(parent_node: Node3D, with_vegetation: bool = true, target_seg_id: int = -1) -> Dictionary:
+func spawn_median_planters(parent_node: Node3D, with_vegetation: bool = true, target_seg_id: int = -1, defer_tree_requests: Variant = null) -> Dictionary:
 	var xforms: Array[Transform3D] = get_median_planter_transforms_for_segment(target_seg_id) if target_seg_id != -1 else get_all_median_planter_transforms()
 	if xforms.is_empty():
 		return {}
@@ -2026,33 +2332,34 @@ func spawn_median_planters(parent_node: Node3D, with_vegetation: bool = true, ta
 	group_root.name = "MedianPlanters_GPU_Instanced"
 	parent_node.add_child(group_root)
 
-	# Material de concreto/cantera urbana para las jardineras cuadradas
-	var concrete_mat := StandardMaterial3D.new()
-	concrete_mat.albedo_color = Color(0.56, 0.56, 0.55) # Cantera / concreto urbano mate
-	concrete_mat.roughness = 0.88
-
-	# Material de tierra vegetal húmeda
-	var soil_mat := StandardMaterial3D.new()
-	soil_mat.albedo_color = Color(0.18, 0.14, 0.10)
-	soil_mat.roughness = 0.95
+	if _planter_concrete_mat == null:
+		_planter_concrete_mat = StandardMaterial3D.new()
+		_planter_concrete_mat.albedo_color = Color(0.56, 0.56, 0.55)
+		_planter_concrete_mat.roughness = 0.88
+	if _planter_soil_mat == null:
+		_planter_soil_mat = StandardMaterial3D.new()
+		_planter_soil_mat.albedo_color = Color(0.18, 0.14, 0.10)
+		_planter_soil_mat.roughness = 0.95
+	if _planter_box_mesh == null:
+		_planter_box_mesh = BoxMesh.new()
+		_planter_box_mesh.size = Vector3(PLANTER_SQUARE_SIZE, PLANTER_SQUARE_HEIGHT, PLANTER_SQUARE_SIZE)
+		_planter_box_mesh.material = _planter_concrete_mat
+	if _planter_soil_mesh == null:
+		_planter_soil_mesh = BoxMesh.new()
+		_planter_soil_mesh.size = Vector3(PLANTER_SQUARE_SIZE - 0.16, 0.05, PLANTER_SQUARE_SIZE - 0.16)
+		_planter_soil_mesh.material = _planter_soil_mat
 
 	# 1. MultiMesh para cajones de concreto de 1.20m x 0.55m x 1.20m
 	var mm_planters := MultiMesh.new()
 	mm_planters.transform_format = MultiMesh.TRANSFORM_3D
 	mm_planters.instance_count = count
-	var box_mesh := BoxMesh.new()
-	box_mesh.size = Vector3(PLANTER_SQUARE_SIZE, PLANTER_SQUARE_HEIGHT, PLANTER_SQUARE_SIZE)
-	box_mesh.material = concrete_mat
-	mm_planters.mesh = box_mesh
+	mm_planters.mesh = _planter_box_mesh
 
 	# 2. MultiMesh para tierra fértil interior
 	var mm_soil := MultiMesh.new()
 	mm_soil.transform_format = MultiMesh.TRANSFORM_3D
 	mm_soil.instance_count = count
-	var soil_mesh := BoxMesh.new()
-	soil_mesh.size = Vector3(PLANTER_SQUARE_SIZE - 0.16, 0.05, PLANTER_SQUARE_SIZE - 0.16)
-	soil_mesh.material = soil_mat
-	mm_soil.mesh = soil_mesh
+	mm_soil.mesh = _planter_soil_mesh
 
 	var spawned_plants: Array[Node3D] = []
 
@@ -2069,15 +2376,24 @@ func spawn_median_planters(parent_node: Node3D, with_vegetation: bool = true, ta
 
 		# 3. Vegetación procedural dentro de la maceta (ProceduralTree perfil shrub_sapling)
 		if with_vegetation:
+			var plant_pos := xf.origin + Vector3(0.0, PLANTER_SQUARE_HEIGHT - 0.08, 0.0)
+			var plant_rot_y := fmod(float(i * 123.7), 360.0) * (PI / 180.0)
+			if defer_tree_requests is Array:
+				(defer_tree_requests as Array).append({
+					"pos": plant_pos,
+					"profile_id": "shrub_sapling",
+					"scale": 0.40,
+					"rotation_y": plant_rot_y
+				})
+				continue
 			var shrub: Node3D = PROCEDURAL_TREE_SCRIPT.new()
 			shrub.set("profile_id", "shrub_sapling")
 			shrub.set("tree_seed", randi())
 			# Escala proporcional de arbusto para encajar orgánicamente en la maceta urbana
 			shrub.scale = Vector3(0.40, 0.40, 0.40)
 			group_root.add_child(shrub)
-			var plant_pos := xf.origin + Vector3(0.0, PLANTER_SQUARE_HEIGHT - 0.08, 0.0)
-			shrub.global_position = plant_pos
-			shrub.rotation.y = fmod(float(i * 123.7), 360.0) * (PI / 180.0)
+			shrub.position = plant_pos
+			shrub.rotation.y = plant_rot_y
 			spawned_plants.append(shrub)
 
 	var inst_planters := MultiMeshInstance3D.new()

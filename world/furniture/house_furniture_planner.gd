@@ -23,6 +23,15 @@ const BookcaseTallScript = preload("res://world/furniture/bookcase_tall.gd")
 const SinkUnitWhiteScript = preload("res://world/furniture/sink_unit_white.gd")
 const CellWallMetricsScript = preload("res://world/furniture/cell_wall_metrics.gd")
 const PlanarPropsManagerScript = preload("res://world/furniture/planar_props_manager.gd")
+const CommercialRecipesScript = preload("res://world/object_engine/recipes/commercial_recipes.gd")
+const SodaCansRecipesScript = preload("res://world/object_engine/recipes/soda_cans_recipes.gd")
+const SnackBagsRecipesScript = preload("res://world/object_engine/recipes/snack_bags_recipes.gd")
+const CandyBagsRecipesScript = preload("res://world/object_engine/recipes/candy_bags_recipes.gd")
+const CerealBoxesRecipesScript = preload("res://world/object_engine/recipes/cereal_boxes_recipes.gd")
+const CookiePacksRecipesScript = preload("res://world/object_engine/recipes/cookie_packs_recipes.gd")
+const CigarettePacksRecipesScript = preload("res://world/object_engine/recipes/cigarette_packs_recipes.gd")
+const CartonDrinksRecipesScript = preload("res://world/object_engine/recipes/carton_drinks_recipes.gd")
+const CartonDrinks237mlRecipesScript = preload("res://world/object_engine/recipes/carton_drinks_237ml_recipes.gd")
 
 const EXT_WALL_THICKNESS := 0.20 # Muro exterior de 20cm
 const INT_WALL_THICKNESS := 0.12 # Muro interior de 12cm
@@ -1297,4 +1306,365 @@ static func plan_studio_furniture(res: Dictionary, room_dict: Dictionary, house_
 			})
 
 	return results
+
+
+## Planifica y construye todo el mobiliario interior de una casa dentro de un ObjectBuilder (+0 Draw Calls)
+static func populate_house_interior(
+	builder: Variant,
+	res: Dictionary,
+	house_transform: Transform3D,
+	house_w: float,
+	house_d: float,
+	zone_type: int,
+	house_seed: int
+) -> void:
+	if builder == null or res.is_empty():
+		return
+
+	if zone_type == 3:
+		populate_commercial_otxo_interior(builder, res, house_transform, house_w, house_d, house_seed)
+		return
+
+	var rooms_data: Array = res.get("rooms", [])
+	var house_basis := house_transform.basis
+	var floor_h: float = 3.40 if zone_type == 2 else 2.80
+
+	for r_dict in rooms_data:
+		var r_name: String = str(r_dict.get("name", ""))
+		var r_floor: int = int(r_dict.get("floor", 1))
+		var floor_y_offset: float = 0.0 if r_floor == 1 else floor_h
+
+		if r_name == "Comedor" and r_floor == 1:
+			var dining_plan: Dictionary = plan_dining_set(res, r_dict, house_w, house_d)
+			var local_pos: Vector3 = dining_plan["position"]
+			local_pos.y += floor_y_offset
+			var dining_t := Transform3D(
+				house_basis * Basis(Vector3.UP, float(dining_plan["rotation_y"])),
+				house_transform.origin + house_basis * local_pos
+			)
+			var finish_choice: int = int((house_seed ^ (house_seed >> 3)) & 0x7FFFFFFF) % 4
+			builder.add_dining_set(dining_t, finish_choice, 4)
+			continue
+
+		var items: Array[Dictionary] = []
+		if r_name == "Cocina" and r_floor == 1:
+			items = plan_kitchen_furniture(res, r_dict, house_w, house_d)
+		elif r_name == "Sala":
+			items = plan_living_room_furniture(res, r_dict, house_w, house_d, house_seed)
+		elif r_name == "Lavandería":
+			items = plan_laundry_furniture(res, r_dict, house_w, house_d)
+		elif r_name == "Baño":
+			items = plan_bathroom_furniture(res, r_dict, house_w, house_d, house_seed)
+		elif r_name == "Recámara":
+			items = plan_bedroom_furniture(res, r_dict, house_w, house_d, house_seed)
+		elif r_name == "Estudio/Biblioteca":
+			items = plan_studio_furniture(res, r_dict, house_w, house_d, house_seed)
+
+		for item in items:
+			var scr = item["script"]
+			var lpos: Vector3 = item["position"]
+			lpos.y += floor_y_offset
+			var item_t := Transform3D(
+				house_basis * Basis(Vector3.UP, float(item["rotation_y"])),
+				house_transform.origin + house_basis * lpos
+			)
+			builder.add_furniture_by_script(scr, item_t, item)
+
+
+# =========================================================================
+# PLANIFICADOR PROCEDURAL INTERIOR OTXO VÍA MOTOR DE OBJETOS (+0 DRAW CALLS)
+# =========================================================================
+
+## Puebla proceduralmente todo el piso de venta de un OTXO (mostrador, cajas POS,
+## exhibidor de cigarros, vitrinas refrigeradas, góndolas doble cara, barra Andatti
+## y productos reales con ObjectEngine) sin bloquear puertas ni ventanas.
+static func populate_commercial_otxo_interior(
+	builder: Variant,
+	res: Dictionary,
+	house_transform: Transform3D,
+	house_w: float,
+	house_d: float,
+	house_seed: int
+) -> void:
+	if builder == null or res.is_empty():
+		return
+
+	var sales_room: Dictionary = {}
+	for r_dict in res.get("rooms", []):
+		if str(r_dict.get("name", "")) == "Piso de Venta":
+			sales_room = r_dict
+			break
+	if sales_room.is_empty():
+		return
+
+	var x0: float = float(sales_room.get("x_min", 0)) - house_w * 0.5
+	var x1: float = float(sales_room.get("x_max", house_w)) - house_w * 0.5
+	var z0: float = float(sales_room.get("z_min", 0)) - house_d * 0.5
+	var z1: float = float(sales_room.get("z_max", house_d)) - house_d * 0.5
+	var room_w := x1 - x0
+	var room_d := z1 - z0
+	if room_w < 3.5 or room_d < 3.5:
+		return
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = house_seed + 9091
+	const FLOOR_Y := 0.16
+
+	var has_tiers: bool = builder.has_method("push_distance_tier")
+	if has_tiers:
+		builder.push_distance_tier(ObjectBuilder.DistanceTier.INTERIOR)
+
+	# Identificar ubicación real de acceso frontal y puertas traseras a bodega/baño
+	var comm: Dictionary = res.get("commercial", {})
+	var entrance_x := (x0 + x1) * 0.5
+	var fascia_list: Array = comm.get("fascia_signs", [])
+	if not fascia_list.is_empty():
+		entrance_x = float(fascia_list[0].get("position", Vector3(entrance_x, 0.0, z0)).x)
+	else:
+		for dr in res.get("doors", []):
+			var dp: Vector3 = dr.get("position", Vector3.ZERO)
+			if absf(dp.z - z0) < 0.6:
+				entrance_x = dp.x
+				break
+
+	var back_doors_x: Array[float] = []
+	for dr in res.get("doors", []):
+		var dp: Vector3 = dr.get("position", Vector3.ZERO)
+		if absf(dp.z - z1) < 0.65:
+			back_doors_x.append(dp.x)
+
+	# 1. ZONA DE CAJAS Y CIGARROS EN EL FRENTE (lado opuesto a puertas corredizas)
+	var left_span := (entrance_x - 1.35) - (x0 + 0.35)
+	var right_span := (x1 - 0.35) - (entrance_x + 1.35)
+	var counter_on_right := (right_span >= left_span)
+	var chosen_span := right_span if counter_on_right else left_span
+	if chosen_span >= 1.50:
+		var counter_w := clampf(chosen_span - 0.35, 1.50, 2.50)
+		var counter_cx := ((entrance_x + 1.35 + x1 - 0.35) * 0.5) if counter_on_right else ((x0 + 0.35 + entrance_x - 1.35) * 0.5)
+		var counter_t := house_transform * Transform3D(Basis.IDENTITY, Vector3(counter_cx, FLOOR_Y, z0 + 1.80))
+		CommercialRecipesScript.CommercialCounterRecipe.build(builder, counter_t, {"width": counter_w})
+
+		# Dulces de impulso sobre el mostrador (entre cajas registradoras)
+		if has_tiers:
+			builder.push_distance_tier(ObjectBuilder.DistanceTier.MICRO)
+		for k in range(3):
+			var c_pos := Vector3(counter_cx - 0.25 + float(k) * 0.25, FLOOR_Y + 1.01, z0 + 2.02)
+			CandyBagsRecipesScript.CandyBagRecipe.build(
+				builder,
+				house_transform * Transform3D(Basis.IDENTITY, c_pos),
+				{"candy": rng.randi_range(0, 19), "lying_down": true, "collision": false}
+			)
+		if has_tiers:
+			builder.pop_distance_tier()
+
+		# Exhibidor de cigarros justo detrás del cajero
+		var rack_w := clampf(counter_w - 0.15, 1.30, 2.20)
+		var rack_t := house_transform * Transform3D(Basis.IDENTITY, Vector3(counter_cx, FLOOR_Y, z0 + 0.36))
+		CommercialRecipesScript.CommercialCigaretteRackRecipe.build(builder, rack_t, {"width": rack_w})
+		if has_tiers:
+			builder.push_distance_tier(ObjectBuilder.DistanceTier.MICRO)
+		_stock_cigarette_rack(builder, rack_t, rack_w, rng)
+		if has_tiers:
+			builder.pop_distance_tier()
+
+	# 2. VITRINAS REFRIGERADAS EN MURO POSTERIOR (respetando puertas a Cuarto Frío/Bodega)
+	var back_wall_z := z1 - 0.50
+	var cooler_spans := _build_clear_wall_spans(x0 + 0.45, x1 - 0.45, back_doors_x, 0.85)
+	var cooler_rot := Basis(Vector3.UP, PI) # Frente mira hacia -Z (al piso de venta)
+	var cooler_idx := 0
+	for span in cooler_spans:
+		var sx0: float = span.x
+		var sx1: float = span.y
+		var rem_w := sx1 - sx0
+		var placements: Array[Dictionary] = []
+		while rem_w >= 1.84:
+			placements.append({"double": true, "w": 1.80})
+			rem_w -= 1.86
+		while rem_w >= 1.02:
+			placements.append({"double": false, "w": 1.00})
+			rem_w -= 1.06
+
+		var used_w := 0.0
+		for p in placements:
+			used_w += float(p["w"])
+		var gap := 0.06
+		var total_pack := used_w + gap * float(maxi(0, placements.size() - 1))
+		var cx := (sx0 + sx1 - total_pack) * 0.5
+		for p in placements:
+			var cw: float = p["w"]
+			var is_double: bool = p["double"]
+			var is_black := (cooler_idx % 3 == 2)
+			var cooler_t := house_transform * Transform3D(cooler_rot, Vector3(cx + cw * 0.5, FLOOR_Y, back_wall_z))
+			CommercialRecipesScript.CommercialCoolerRecipe.build(builder, cooler_t, {
+				"is_double": is_double,
+				"doors_open": false,
+				"is_black": is_black
+			})
+			if has_tiers:
+				builder.push_distance_tier(ObjectBuilder.DistanceTier.MICRO)
+			_stock_cooler_drinks(builder, cooler_t, cw, rng)
+			if has_tiers:
+				builder.pop_distance_tier()
+			cooler_idx += 1
+			cx += cw + gap
+
+	# 3. BARRA DE CAFÉ ANDATTI EN MURO LATERAL CIEGO
+	var lat_side: int = int(comm.get("lateral_parking_side", 0))
+	var has_lat_window: bool = bool(comm.get("has_lateral_showcase", false))
+	var coffee_on_east := not (has_lat_window and lat_side == 2)
+	var coffee_bar_margin := 0.0
+	if room_w >= 7.5 and room_d >= 4.5:
+		var bar_w := clampf(room_d - 3.6, 1.50, 2.30)
+		var bar_z := (z0 + 2.6 + z1 - 1.2) * 0.5
+		var bar_x := (x1 - 0.40) if coffee_on_east else (x0 + 0.40)
+		var bar_rot := Basis(Vector3.UP, -PI * 0.5 if coffee_on_east else PI * 0.5)
+		CommercialRecipesScript.CommercialCoffeeBarRecipe.build(
+			builder,
+			house_transform * Transform3D(bar_rot, Vector3(bar_x, FLOOR_Y, bar_z)),
+			{"width": bar_w}
+		)
+		coffee_bar_margin = 0.75
+
+	# 4. GÓNDOLAS CENTRALES DOBLE CARA POBLADAS POR CATEGORÍA DE PRODUCTO
+	var aisle_min_x := x0 + (1.25 if coffee_on_east else 1.25 + coffee_bar_margin)
+	var aisle_max_x := x1 - (1.25 + coffee_bar_margin if coffee_on_east else 1.25)
+	var aisle_span_x := aisle_max_x - aisle_min_x
+	var z_aisle_start := z0 + 2.90
+	var z_aisle_end := z1 - 1.55
+	var z_avail := z_aisle_end - z_aisle_start
+	if aisle_span_x >= 1.90 and z_avail >= 1.10:
+		var modules := clampi(int(floor(aisle_span_x)), 2, 6)
+		var center_x := (aisle_min_x + aisle_max_x) * 0.5
+		var row_z_list: Array[float] = []
+		if z_avail < 3.10:
+			row_z_list.append((z_aisle_start + z_aisle_end) * 0.5)
+		elif z_avail < 5.30:
+			row_z_list.append(z_aisle_start + 0.65)
+			row_z_list.append(z_aisle_end - 0.65)
+		else:
+			row_z_list.append(z_aisle_start + 0.65)
+			row_z_list.append((z_aisle_start + z_aisle_end) * 0.5)
+			row_z_list.append(z_aisle_end - 0.65)
+
+		for r_idx in range(row_z_list.size()):
+			var shelf_t := house_transform * Transform3D(Basis.IDENTITY, Vector3(center_x, FLOOR_Y, row_z_list[r_idx]))
+			CommercialRecipesScript.CommercialShelfRecipe.build(builder, shelf_t, {
+				"modules": modules,
+				"double_sided": true,
+				"has_price_strips": true
+			})
+			if has_tiers:
+				builder.push_distance_tier(ObjectBuilder.DistanceTier.MICRO)
+			_stock_double_sided_gondola(builder, shelf_t, float(modules), r_idx, rng)
+			if has_tiers:
+				builder.pop_distance_tier()
+
+	if has_tiers:
+		builder.pop_distance_tier()
+
+
+static func _build_clear_wall_spans(x_min: float, x_max: float, door_xs: Array[float], half_clearance: float) -> Array[Vector2]:
+	var gaps: Array[Vector2] = []
+	for dx in door_xs:
+		gaps.append(Vector2(dx - half_clearance, dx + half_clearance))
+	gaps.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+
+	var spans: Array[Vector2] = []
+	var cur := x_min
+	for g in gaps:
+		if g.x > cur + 1.02:
+			spans.append(Vector2(cur, minf(g.x, x_max)))
+		cur = maxf(cur, g.y)
+	if x_max > cur + 1.02:
+		spans.append(Vector2(cur, x_max))
+	return spans
+
+
+static func _stock_cigarette_rack(builder: Variant, rack_t: Transform3D, rack_w: float, rng: RandomNumberGenerator) -> void:
+	var shelves := CommercialRecipesScript.CommercialCigaretteRackRecipe.get_shelf_tops()
+	var x_start := -(rack_w - 0.24) * 0.5
+	var x_end := (rack_w - 0.24) * 0.5
+	for sy in shelves:
+		var cx := x_start + 0.04
+		while cx <= x_end - 0.03:
+			var brand_idx := rng.randi_range(0, 19)
+			var pack_t := rack_t * Transform3D(Basis.IDENTITY, Vector3(cx, sy, 0.11))
+			CigarettePacksRecipesScript.CigarettePackRecipe.build(builder, pack_t, {"cigar": brand_idx, "collision": false})
+			cx += 0.085
+
+
+static func _stock_cooler_drinks(builder: Variant, cooler_t: Transform3D, cooler_w: float, rng: RandomNumberGenerator) -> void:
+	var shelf_tops := CommercialRecipesScript.CommercialCoolerRecipe.get_shelf_tops()
+	var x_limit := cooler_w * 0.5 - 0.11
+	for s_idx in range(shelf_tops.size()):
+		var sy: float = shelf_tops[s_idx]
+		var cx := -x_limit
+		var lane_type := s_idx % 3 # 0: latas 355ml, 1: cartón 237ml, 2: cartón 1L
+		while cx <= x_limit - 0.04:
+			var facings := rng.randi_range(2, 3)
+			var item_id := rng.randi_range(0, 18) if lane_type == 0 else (rng.randi_range(0, 49) if lane_type == 1 else rng.randi_range(0, 17))
+			var step_x := 0.090 if lane_type == 0 else (0.072 if lane_type == 1 else 0.105)
+			for _f in range(facings):
+				if cx > x_limit - 0.04:
+					break
+				for row_z: float in [0.24, 0.14]:
+					if rng.randf() < 0.08:
+						continue
+					var pt := cooler_t * Transform3D(Basis.IDENTITY, Vector3(cx, sy, row_z))
+					if lane_type == 0:
+						SodaCansRecipesScript.SodaCanRecipe.build(builder, pt, {"soda": item_id, "collision": false})
+					elif lane_type == 1:
+						CartonDrinks237mlRecipesScript.CartonDrink237mlRecipe.build(builder, pt, {"drink": item_id, "has_straw": false, "collision": false})
+					else:
+						CartonDrinksRecipesScript.CartonDrinkRecipe.build(builder, pt, {"drink": item_id, "collision": false})
+				cx += step_x
+
+
+static func _stock_double_sided_gondola(builder: Variant, shelf_t: Transform3D, total_w: float, row_idx: int, rng: RandomNumberGenerator) -> void:
+	var shelf_tops := CommercialRecipesScript.CommercialShelfRecipe.get_shelf_tops(false)
+	var x_limit := total_w * 0.5 - 0.14
+	var categories := ["snacks", "cookies", "cereals", "candies", "drinks_237", "sodas"]
+
+	for face_sign: float in [1.0, -1.0]:
+		var rot := Basis.IDENTITY if face_sign > 0.0 else Basis(Vector3.UP, PI)
+		var z_face: float = 0.24 * face_sign
+		var cat: String = categories[(row_idx * 2 + (0 if face_sign > 0.0 else 1)) % categories.size()]
+
+		for lvl_idx in range(shelf_tops.size()):
+			var sy: float = shelf_tops[lvl_idx]
+			# En nivel inferior (0.24) dejar artículos un poco más espaciados
+			var lvl_cat: String = "cereals" if (lvl_idx == 0 and cat == "candies") else cat
+			var cx := -x_limit
+			while cx <= x_limit - 0.05:
+				var skin_idx := rng.randi_range(0, 19)
+				var step_x := 0.165
+				match lvl_cat:
+					"snacks": step_x = 0.160
+					"cookies": step_x = 0.090
+					"cereals": step_x = 0.205
+					"candies": step_x = 0.160
+					"drinks_237": step_x = 0.080
+					"sodas": step_x = 0.095
+
+				var facings := rng.randi_range(2, 3)
+				for _f in range(facings):
+					if cx > x_limit - 0.05:
+						break
+					if rng.randf() > 0.14:
+						var p_t := shelf_t * Transform3D(rot, Vector3(cx, sy, z_face))
+						match lvl_cat:
+							"snacks":
+								SnackBagsRecipesScript.SnackBagRecipe.build(builder, p_t, {"snack": skin_idx, "collision": false})
+							"cookies":
+								CookiePacksRecipesScript.CookiePackRecipe.build(builder, p_t, {"cookie": skin_idx % 18, "collision": false})
+							"cereals":
+								CerealBoxesRecipesScript.CerealBoxRecipe.build(builder, p_t, {"cereal": skin_idx, "collision": false})
+							"candies":
+								CandyBagsRecipesScript.CandyBagRecipe.build(builder, p_t, {"candy": skin_idx, "collision": false})
+							"drinks_237":
+								CartonDrinks237mlRecipesScript.CartonDrink237mlRecipe.build(builder, p_t, {"drink": rng.randi_range(0, 49), "has_straw": false, "collision": false})
+							_:
+								SodaCansRecipesScript.SodaCanRecipe.build(builder, p_t, {"soda": skin_idx % 19, "collision": false})
+					cx += step_x
+
 

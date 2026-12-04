@@ -33,6 +33,9 @@ uniform vec4 albedo_color : source_color = vec4(0.8, 0.8, 0.85, 1.0);
 // drop a texture onto this parameter later and it multiplies in on top.
 uniform sampler2D albedo_texture : source_color, hint_default_white, filter_nearest, repeat_enable;
 uniform float texture_scale : hint_range(0.01, 4.0) = 0.25;
+uniform sampler2D grass_texture : source_color, hint_default_white, filter_nearest, repeat_enable;
+uniform bool use_grass_texture = false;
+uniform float grass_texture_scale : hint_range(0.05, 4.0) = 0.35;
 
 // Gradiente de color por altura (opcional, apagado por defecto para no
 // afectar materiales existentes como las cajas). El terreno lo activa para
@@ -124,18 +127,25 @@ void fragment() {
 		// Combinación de macro + micro para seleccionar el tono de verde exacto
 		float val = h * 0.70 + (macro * 0.5 + 0.5) * 0.30;
 
-		// Selección discreta entre los 5 verdes para bordes de píxel nítidos y estilo retro auténtico
+		// Selección de pasto: textura PSX real (`grass_texture`) o ruido procedural clásico (`grass_g1..g5`)
 		vec3 pixel_green;
-		if (val < 0.20) {
-			pixel_green = grass_g1.rgb;
-		} else if (val < 0.45) {
-			pixel_green = grass_g2.rgb;
-		} else if (val < 0.72) {
-			pixel_green = grass_g3.rgb;
-		} else if (val < 0.90) {
-			pixel_green = grass_g4.rgb;
+		if (use_grass_texture) {
+			vec3 grass_sample = texture(grass_texture, world_position.xz * grass_texture_scale).rgb;
+			// Variación macro orgánica muy sutil para evitar sensación de mosaico en praderas grandes
+			float macro_tint = 0.94 + 0.08 * macro;
+			pixel_green = grass_sample * macro_tint;
 		} else {
-			pixel_green = grass_g5.rgb;
+			if (val < 0.20) {
+				pixel_green = grass_g1.rgb;
+			} else if (val < 0.45) {
+				pixel_green = grass_g2.rgb;
+			} else if (val < 0.72) {
+				pixel_green = grass_g3.rgb;
+			} else if (val < 0.90) {
+				pixel_green = grass_g4.rgb;
+			} else {
+				pixel_green = grass_g5.rgb;
+			}
 		}
 
 		// Selección discreta entre los 5 tonos de tierra / mantillo

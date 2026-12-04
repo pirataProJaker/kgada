@@ -37,6 +37,7 @@ const PATH_POLE_YELLOW_RUSTY := "res://assets/textures/props/streetlights/pole_y
 
 const PATH_ROAD_SHADER := "res://world/city/road_triplanar.gdshader"
 const PATH_TERRAIN_SHADER := "res://shaders/psx_vertex_snap.gdshader"
+const PATH_GRASS_TEX := "res://assets/textures/terrain/RG Retro Textures Nature FREE/128px/24 bit colour/grass_1.png"
 
 static var _shader_cache: Shader = null
 static var _terrain_shader_cache: Shader = null
@@ -89,6 +90,7 @@ static func get_material(key: String) -> Material:
 		KEY_ASPHALT:
 			var mat := ShaderMaterial.new()
 			mat.shader = shader
+			mat.render_priority = 1
 			var tex := _load_texture_direct(PATH_ASPHALT_TEX)
 			if tex:
 				mat.set_shader_parameter("albedo_texture", tex)
@@ -103,6 +105,7 @@ static func get_material(key: String) -> Material:
 		KEY_SIDEWALK:
 			var mat := ShaderMaterial.new()
 			mat.shader = shader
+			mat.render_priority = 2
 			var tex := _load_texture_direct(PATH_SIDEWALK_TEX)
 			if tex:
 				mat.set_shader_parameter("albedo_texture", tex)
@@ -118,6 +121,7 @@ static func get_material(key: String) -> Material:
 		KEY_CURB:
 			var mat := ShaderMaterial.new()
 			mat.shader = shader
+			mat.render_priority = 2
 			var tex := _load_texture_direct(PATH_CURB_TEX)
 			if tex:
 				mat.set_shader_parameter("albedo_texture", tex)
@@ -126,6 +130,7 @@ static func get_material(key: String) -> Material:
 			mat.set_shader_parameter("uv_scale", 0.25)
 			mat.set_shader_parameter("roughness", 0.80)
 			mat.set_shader_parameter("triplanar_sharpness", 16.0)
+			mat.set_shader_parameter("use_vertex_color_tint", true)
 			_materials[key] = mat
 			return mat
 
@@ -149,7 +154,7 @@ static func get_material(key: String) -> Material:
 			return mat
 
 		KEY_GRASS:
-			# Shader oficial de terreno del mundo en modo Pasto (force_grass)
+			# Shader oficial de terreno del mundo en modo Pasto (force_grass + grass_1.png)
 			var mat := ShaderMaterial.new()
 			var t_shader := _get_terrain_shader()
 			mat.shader = t_shader
@@ -158,6 +163,11 @@ static func get_material(key: String) -> Material:
 			mat.set_shader_parameter("pixel_size", 0.08)
 			mat.set_shader_parameter("force_grass", true)
 			mat.set_shader_parameter("use_psx_color_depth", true)
+			var grass_tex := _load_texture_direct(PATH_GRASS_TEX)
+			if grass_tex:
+				mat.set_shader_parameter("use_grass_texture", true)
+				mat.set_shader_parameter("grass_texture", grass_tex)
+				mat.set_shader_parameter("grass_texture_scale", 0.35)
 			mat.set_shader_parameter("grass_g1", Color(0.10, 0.24, 0.08, 1.0))
 			mat.set_shader_parameter("grass_g2", Color(0.14, 0.32, 0.11, 1.0))
 			mat.set_shader_parameter("grass_g3", Color(0.19, 0.42, 0.14, 1.0))
@@ -172,7 +182,7 @@ static func get_material(key: String) -> Material:
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 			mat.albedo_color = Color(0.96, 0.96, 0.96, 1.0)
 			mat.roughness = 0.45
-			mat.render_priority = 2
+			mat.render_priority = 3
 			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			_materials[key] = mat
 			return mat
@@ -182,7 +192,7 @@ static func get_material(key: String) -> Material:
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 			mat.albedo_color = Color(0.96, 0.75, 0.08, 1.0)
 			mat.roughness = 0.45
-			mat.render_priority = 2
+			mat.render_priority = 3
 			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			_materials[key] = mat
 			return mat

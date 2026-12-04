@@ -11,6 +11,9 @@ const PROCEDURAL_SKY_SHADER := preload("res://shaders/procedural_math_sky.gdshad
 ## Hora inicial (0.5 = mediodía, 0.75 = atardecer, 0.0 = medianoche, 0.25 = amanecer)
 @export var start_time := 0.5
 
+## Pausa el avance del tiempo (deja el sol y cielo fijos en la hora actual)
+@export var is_paused := false
+
 @export var sun_path: NodePath
 @export var world_env_path: NodePath
 
@@ -70,11 +73,11 @@ func get_time() -> float:
 
 
 func _process(delta: float) -> void:
-	if cycle_duration > 0.0:
+	if not is_paused and cycle_duration > 0.0:
 		_time += delta / cycle_duration
 		if _time >= 1.0:
 			_time -= 1.0
-	_update_environment()
+		_update_environment()
 
 
 func _find_sun(node: Node) -> DirectionalLight3D:

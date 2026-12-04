@@ -50,6 +50,37 @@ static func get_mesh(primitive_type: String) -> ArrayMesh:
 	return mesh
 
 
+## Indica si una primitiva cuenta con versión simplificada LOD1 para distancia media/media-larga.
+static func has_lod1(primitive_type: String) -> bool:
+	match primitive_type.to_lower():
+		"cylinder", "sphere", "capsule", "chamfer", "rounded_box", "pillow", "pillow_flat":
+			return true
+		_:
+			return false
+
+
+## Retorna la malla de la primitiva en el nivel de detalle solicitado (0 = detalle completo, 1 = LOD1 optimizado).
+static func get_lod_mesh(primitive_type: String, lod_level: int = 0) -> ArrayMesh:
+	if lod_level <= 0:
+		return get_mesh(primitive_type)
+	var key := primitive_type.to_lower()
+	match key:
+		"cylinder":
+			var cache_key := "_lod1_cylinder"
+			if not _cached_primitives.has(cache_key):
+				_cached_primitives[cache_key] = _create_unit_cylinder(6)
+			return _cached_primitives[cache_key]
+		"sphere":
+			var cache_key := "_lod1_sphere"
+			if not _cached_primitives.has(cache_key):
+				_cached_primitives[cache_key] = _create_unit_sphere(4, 6)
+			return _cached_primitives[cache_key]
+		"capsule", "chamfer", "rounded_box", "pillow", "pillow_flat":
+			return get_mesh("cube")
+		_:
+			return get_mesh(primitive_type)
+
+
 ## Permite registrar dinámicamente una nueva primitiva geométrica base en tiempo de ejecución (+1 draw call solo para esa forma)
 static func register_custom_primitive(primitive_name: String, mesh: ArrayMesh) -> void:
 	if mesh == null:

@@ -8,7 +8,7 @@ extends CanvasLayer
 ## - Comandos integrados: /help, /give, /summon, /tp, /time, /kill, /clear.
 
 const MESSAGE_LIFETIME := 7.0
-const COMMANDS := ["help", "give", "summon", "tp", "time", "kill", "clear"]
+const COMMANDS := ["help", "give", "summon", "tp", "time", "kill", "clear", "locate"]
 
 @onready var panel: Control = $Panel
 @onready var log_background: ColorRect = $Panel/LogBackground
@@ -229,6 +229,8 @@ func _run_command(command_text: String) -> void:
 			_cmd_kill(args)
 		"clear":
 			_cmd_clear(args)
+		"locate":
+			_cmd_locate(args)
 		_:
 			_log("[color=orange]Comando desconocido: /%s. Escribe [color=#ffee55]/help[/color] para ver la lista.[/color]" % command_name)
 
@@ -239,9 +241,78 @@ func _cmd_help(_args: PackedStringArray) -> void:
 	_log("[color=white][color=#ffee55]/give <objeto|egg:entidad> [cantidad][/color] - Agrega objetos al inventario[/color]")
 	_log("[color=white][color=#ffee55]/summon <perro|gato|zombi> [cantidad][/color] - Invoca una entidad[/color]")
 	_log("[color=white][color=#ffee55]/tp <x> <z>  o  /tp <x> <y> <z>[/color] - Teletransporte de posición[/color]")
+	_log("[color=white][color=#ffee55]/locate city[/color] - Localiza y te teletransporta a la ciudad más cercana[/color]")
 	_log("[color=white][color=#ffee55]/time <day|noon|sunset|night|sunrise>[/color] - Cambia la hora del día[/color]")
 	_log("[color=white][color=#ffee55]/kill[/color] - Reaparece en el punto de spawn inicial[/color]")
 	_log("[color=white][color=#ffee55]/clear[/color] - Limpia los mensajes en pantalla[/color]")
+
+
+func _cmd_locate(args: PackedStringArray) -> void:
+	var target_type := "city"
+	if not args.is_empty():
+		target_type = args[0].to_lower()
+
+	if target_type != "city" and target_type != "ciudad" and target_type != "aldea":
+		_log("[color=orange]Uso: /locate city[/color]")
+		return
+
+	var tree: SceneTree = get_tree() if is_inside_tree() else (Engine.get_main_loop() as SceneTree)
+	if tree == null:
+		return
+
+	var players := tree.get_nodes_in_group("local_player")
+	if players.is_empty():
+		players = tree.get_nodes_in_group("players")
+	if players.is_empty():
+		var p_node := tree.root.find_child("1", true, false)
+		if p_node is Node3D:
+			players = [p_node]
+	if players.is_empty():
+		var p_test := tree.root.find_child("TestPlayer", true, false)
+		if p_test is Node3D:
+			players = [p_test]
+
+	if players.is_empty():
+		_log("[color=red]No hay jugador local activo.[/color]")
+		return
+	var player: Node3D = players[0]
+	var px: float = player.global_position.x if player.is_inside_tree() else player.position.x
+	var pz: float = player.global_position.z if player.is_inside_tree() else player.position.z
+
+	var city_spawner: Node = null
+	var spawner_node := tree.root.find_child("CityWorldSpawner", true, false)
+	if spawner_node != null and spawner_node.has_method("get_nearest_settlement"):
+		city_spawner = spawner_node
+	else:
+		for n in tree.root.find_children("*", "Node3D", true, false):
+			if n.has_method("get_nearest_settlement"):
+				city_spawner = n
+				break
+
+	if city_spawner == null:
+		_log("[color=red]No se encontró el gestor de ciudades en el mundo.[/color]")
+		return
+
+	var nearest: Dictionary = city_spawner.get_nearest_settlement(px, pz)
+	if nearest.is_empty():
+		_log("[color=orange]No se encontraron ciudades en esta región del mundo.[/color]")
+		return
+
+	var center: Vector2 = nearest["center"]
+	var flat_h: float = nearest["flat_height"]
+	var dist: float = nearest["distance"]
+	var s_id: int = nearest["id"]
+
+	_log("[color=gold]Ciudad #%d localizada en [color=#ffee55](%.1f, %.1f)[/color] (a %.1f metros).[/color]" % [s_id, center.x, center.y, dist])
+
+	var dest := Vector3(center.x, flat_h + 1.5, center.y)
+	if player.is_inside_tree():
+		player.global_position = dest
+	else:
+		player.position = dest
+	if player is CharacterBody3D:
+		player.velocity = Vector3.ZERO
+	_log("[color=cyan]Teletransportado con éxito a la ciudad en (%.1f, %.1f, %.1f).[/color]" % [dest.x, dest.y, dest.z])
 
 
 func _cmd_clear(_args: PackedStringArray) -> void:
@@ -285,7 +356,8 @@ func _cmd_give(args: PackedStringArray) -> void:
 		_cmd_give_egg(query.substr(4), amount)
 		return
 
-	var definition: ObjectDefinition = ObjectRegistry.find(query)
+	var obj_reg = get_node_or_null("/root/ObjectRegistry")
+	var definition: ObjectDefinition = obj_reg.find(query) if obj_reg else null
 	if definition == null:
 		_log("[color=red]No existe ningún objeto llamado '%s'.[/color]" % query)
 		return
@@ -449,8 +521,11 @@ func _get_terrain_height_at(wx: float, wz: float) -> float:
 		for n in get_tree().root.find_children("*", "ChunkManager", true, false):
 			chunk_mgr = n
 			break
-	if chunk_mgr != null and chunk_mgr.has_method("sample_height"):
-		return chunk_mgr.sample_height(wx, wz)
+	if chunk_mgr != null:
+		if chunk_mgr.has_method("sample_terrain_height"):
+			return chunk_mgr.sample_terrain_height(wx, wz)
+		elif chunk_mgr.has_method("sample_height"):
+			return chunk_mgr.sample_height(wx, wz)
 
 	var space_state := get_viewport().get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(
@@ -481,6 +556,8 @@ func _log(text: String) -> void:
 
 
 func _refresh_visible_messages() -> void:
+	if log_label == null:
+		return
 	var now := Time.get_ticks_msec() / 1000.0
 	log_label.clear()
 	var any_visible := false
@@ -524,9 +601,11 @@ func _update_suggestions(text: String) -> void:
 	match command_name:
 		"give":
 			var matches: Array = []
-			for def in ObjectRegistry.get_all():
-				if partial.is_empty() or def.id.to_lower().contains(partial_lower) or def.display_name.to_lower().contains(partial_lower):
-					matches.append(def.id)
+			var obj_reg = get_node_or_null("/root/ObjectRegistry")
+			if obj_reg:
+				for def in obj_reg.get_all():
+					if partial.is_empty() or def.id.to_lower().contains(partial_lower) or def.display_name.to_lower().contains(partial_lower):
+						matches.append(def.id)
 			for key in EntityTypes.TYPES.keys():
 				var egg_id: String = "egg:" + str(key)
 				if partial.is_empty() or egg_id.contains(partial_lower) or key.contains(partial_lower):
@@ -545,6 +624,14 @@ func _update_suggestions(text: String) -> void:
 			var time_options := ["day", "noon", "sunset", "night", "sunrise"]
 			var matches: Array = []
 			for opt in time_options:
+				if partial.is_empty() or opt.begins_with(partial_lower):
+					matches.append(opt)
+			_show_suggestions(matches)
+
+		"locate":
+			var locate_options := ["city"]
+			var matches: Array = []
+			for opt in locate_options:
 				if partial.is_empty() or opt.begins_with(partial_lower):
 					matches.append(opt)
 			_show_suggestions(matches)

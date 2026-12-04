@@ -77,9 +77,10 @@ func generate_city() -> void:
 
 ## Sobrescribe la subdivisión parcelaria para respetar la manzana cívica del Zócalo
 ## y distribuir las zonas con lógica urbana mexicana concéntrica
-func _build_parcels(blocks: Array[Rect2], avenue_cfg: CityRoadPatterns.AvenueConfig, hood_cfg: CityRoadPatterns.NeighborhoodConfig) -> void:
+func _build_parcels(blocks: Array[Rect2], avenue_cfg: CityRoadPatterns.AvenueConfig, hood_cfg: CityRoadPatterns.NeighborhoodConfig, _block_zones: Array = [], block_sectors: Array = []) -> void:
 	block_rects = blocks
 	block_parcels.clear()
+	otxo_parcel_indices.clear()
 
 	if show_parcel_outlines:
 		_parcel_outline_root = Node3D.new()
@@ -102,6 +103,17 @@ func _build_parcels(blocks: Array[Rect2], avenue_cfg: CityRoadPatterns.AvenueCon
 		# - Manzanas del cuadrante posterior / más tranquilo: Zona X (Mansiones / Las Lomas)
 		var eff_zone := _determine_mexican_zone_for_block(b_idx, zocalo_idx, blocks.size())
 
+		var sector_coord := Vector2i(0, 0)
+		if b_idx < block_sectors.size():
+			sector_coord = block_sectors[b_idx]
+		else:
+			var half_l := maxf(city_length * 0.5, 1.0)
+			var bc := block.position + block.size * 0.5
+			sector_coord = Vector2i(
+				clampi(int(floor(((bc.x + half_l) / (half_l * 2.0)) * 3.0)), 0, 2),
+				clampi(int(floor(((bc.y + half_l) / (half_l * 2.0)) * 3.0)), 0, 2)
+			)
+
 		var block_prototype_seed := rng_seed + b_idx * 1337
 		var lots := _subdivide_single_block(block, eff_zone, block_prototype_seed)
 
@@ -111,11 +123,17 @@ func _build_parcels(blocks: Array[Rect2], avenue_cfg: CityRoadPatterns.AvenueCon
 			lot["block_index"] = b_idx
 			lot["lot_index"] = l_idx
 			lot["zone_type"] = eff_zone
+			lot["sector_coord"] = sector_coord
 			lot["prototype_seed"] = block_prototype_seed
 			block_parcels.append(lot)
 
-			if show_parcel_outlines and _parcel_outline_root != null:
-				_add_parcel_outline_visual(lot["rect"])
+	_assign_otxo_commercial_lots()
+	for i in range(block_parcels.size()):
+		block_parcels[i]["source_index"] = i
+		if int(block_parcels[i].get("zone_type", 0)) == 3:
+			otxo_parcel_indices.append(i)
+		if show_parcel_outlines and _parcel_outline_root != null:
+			_add_parcel_outline_visual(block_parcels[i]["rect"])
 
 
 ## Selecciona la manzana más central y mejor ubicada para ser el Zócalo de la ciudad

@@ -12,10 +12,23 @@ class_name HouseGenerator
 ## Geometría 100% GPU Instanced (MultiMeshInstance3D con 1 solo Draw Call por casa).
 ## Vanos de puertas y ventanas cortados limpiamente sin booleanos CSG y con colisión física exacta.
 
+const CityTextureManager = preload("res://world/city/city_texture_manager.gd")
+const WindowGrilleSystem = preload("res://world/building/window_grille_system.gd")
+const StairModuleScript = preload("res://world/building/stair_module.gd")
+const CommercialPropsBuilder = preload("res://world/building/commercial_props_builder.gd")
+const ProceduralTree = preload("res://world/procedural_trees/procedural_tree.gd")
+const HouseFurniturePlannerScript = preload("res://world/furniture/house_furniture_planner.gd")
+const ObjectEngineScript = preload("res://world/object_engine/object_engine.gd")
+const ObjectBuilderScript = preload("res://world/object_engine/object_builder.gd")
+const StairRecipeScript = preload("res://world/object_engine/recipes/stair_recipe.gd")
+const ElectricServicePillarRecipeScript = preload("res://world/object_engine/recipes/electric_service_pillar_recipe.gd")
+const ElectricSwitchLeverScript = preload("res://world/electricity/electric_switch_lever.gd")
+
 enum HouseZoneType {
 	COLONIA_VIEJA = 0, # Barrio tradicional: pared con pared, estilos y colores variados
 	COLONIA_NUEVA = 1, # Fraccionamiento Infonavit: casas serializadas idénticas
-	ZONA_X = 2         # Mansión / Riquillos: terreno enorme, aislada con jardines a 4 vientos
+	ZONA_X = 2,        # Mansión / Riquillos: terreno enorme, aislada con jardines a 4 vientos
+	COMMERCIAL = 3     # Tienda de conveniencia / OTXO comercial
 }
 
 # Alias para compatibilidad con código existente
@@ -38,16 +51,29 @@ enum HouseTier {
 @export_range(0.0, 1.0, 0.05) var vacant_lot_probability: float = 0.12
 @export var front_yard_depth: float = 3.5
 @export var rear_yard_depth: float = 3.0
+@export var generate_interiors: bool = true
+@export var generate_stairs: bool = true
+@export var generate_window_grilles: bool = true
+@export var generate_electrical_infrastructure: bool = true
+@export var defer_object_engine_commit: bool = false
 
-# Datos públicos consumidos por CityDecoration
+# Datos públicos consumidos por CityDecoration y CityWorldSpawner
 var generated_houses: Array[Dictionary] = []
 var vacant_parcels: Array[Dictionary] = []
+var generated_interior_entries: Array[Dictionary] = []
+var generated_electrical_entries: Array[Dictionary] = []
 
 # Malla base compartida para GPU Instancing
 static var _unit_box_mesh: BoxMesh = null
 static var _house_material: StandardMaterial3D = null
+static var _mat_solid: StandardMaterial3D = null
+static var _mat_glass: StandardMaterial3D = null
+static var _house_engine = null
 
 var _rng: RandomNumberGenerator
+var _pending_parcel_jobs: Array[Dictionary] = []
+var _progressive_active: bool = false
+var _progressive_finished: bool = false
 
 
 func _ready() -> void:
@@ -57,6 +83,11 @@ func _ready() -> void:
 
 
 static func _init_shared_resources() -> void:
+	if ClassDB.class_exists("ProceduralHouseEngine") and _house_engine == null:
+		_house_engine = ClassDB.instantiate("ProceduralHouseEngine")
+
+	CityTextureManager.ensure_initialized()
+
 	if _unit_box_mesh == null:
 		_unit_box_mesh = BoxMesh.new()
 		_unit_box_mesh.size = Vector3(1.0, 1.0, 1.0)
@@ -70,16 +101,97 @@ static func _init_shared_resources() -> void:
 		_house_material.metallic = 0.02
 		_house_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
+	if _mat_solid == null:
+		_mat_solid = StandardMaterial3D.new()
+		_mat_solid.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+		_mat_solid.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+		_mat_solid.vertex_color_use_as_albedo = true
+		_mat_solid.roughness = 0.88
+		_mat_solid.metallic = 0.05
+		_mat_solid.cull_mode = BaseMaterial3D.CULL_BACK
+
+	if _mat_glass == null:
+		_mat_glass = StandardMaterial3D.new()
+		_mat_glass.vertex_color_use_as_albedo = true
+		_mat_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mat_glass.albedo_color = Color(0.25, 0.45, 0.65, 0.65)
+		_mat_glass.roughness = 0.10
+		_mat_glass.metallic = 0.30
+		_mat_glass.cull_mode = BaseMaterial3D.CULL_BACK
+
 
 func clear_houses() -> void:
 	generated_houses.clear()
 	vacant_parcels.clear()
+	generated_interior_entries.clear()
+	generated_electrical_entries.clear()
+	_pending_parcel_jobs.clear()
+	_progressive_active = false
+	_progressive_finished = false
 	for child in get_children():
 		child.queue_free()
 
 
-## Punto de entrada principal para generar todas las casas en las parcelas disponibles
-func generate_houses() -> void:
+func _facing_dir_for_parcel(parcel_data: Dictionary, front_side: int) -> Vector3:
+	match front_side:
+		0: return Vector3(0.0, 0.0, -1.0)
+		1: return Vector3(1.0, 0.0, 0.0)
+		2: return Vector3(0.0, 0.0, 1.0)
+		3: return Vector3(-1.0, 0.0, 0.0)
+		_: return parcel_data.get("facing_direction", Vector3(0.0, 0.0, 1.0))
+
+
+func _build_and_register_house(parcel_data: Dictionary, index: int, house_seed: int, facing_dir: Vector3) -> Dictionary:
+	var parcel_rect: Rect2 = parcel_data.get("rect", Rect2())
+	var front_side: int = int(parcel_data.get("front_side", 2))
+	var zone_type: int = int(parcel_data.get("zone_type", -1))
+	var prototype_seed: int = int(parcel_data.get("prototype_seed", rng_seed))
+
+	var house_res := _build_single_house(parcel_rect, front_side, facing_dir, house_seed, zone_type, prototype_seed)
+	if house_res.is_empty() or house_res.get("node") == null:
+		return {}
+
+	var house_node: Node3D = house_res["node"]
+	add_child(house_node)
+	var anchor_pos: Vector3 = house_res.get("anchor_pos", house_node.position)
+	var house_entry := {
+		"house_node": house_node,
+		"parcel_rect": parcel_rect,
+		"front_side": front_side,
+		"facing_direction": facing_dir,
+		"house_center": Vector2(parcel_rect.position.x + parcel_rect.size.x * 0.5, parcel_rect.position.y + parcel_rect.size.y * 0.5),
+		"anchor_pos": anchor_pos,
+		"rot_y": float(house_res.get("rot_y", 0.0)),
+		"house_seed": house_seed,
+		"block_index": int(parcel_data.get("block_index", 0)),
+		"lot_index": int(parcel_data.get("lot_index", index)),
+		"width": house_res.get("width", 8.0),
+		"depth": house_res.get("depth", 8.0),
+		"lot_w": house_res.get("lot_w", 8.0),
+		"lot_d": house_res.get("lot_d", 8.0),
+		"tier": house_res.get("tier", HouseZoneType.COLONIA_VIEJA),
+		"zone_type": house_res.get("zone_type", HouseZoneType.COLONIA_VIEJA),
+		"facade_meter_plan": house_res.get("facade_meter_plan", {})
+	}
+	generated_houses.append(house_entry)
+
+	var obj_builder: ObjectBuilder = house_res.get("object_builder", null)
+	var interior_entry: Dictionary = {}
+	if obj_builder != null and obj_builder.get_total_instances() > 0:
+		interior_entry = {
+			"anchor_pos": anchor_pos,
+			"builder": obj_builder
+		}
+		generated_interior_entries.append(interior_entry)
+
+	return {
+		"house_node": house_node,
+		"anchor_pos": anchor_pos,
+		"interior_entry": interior_entry
+	}
+
+
+func _prepare_generation_jobs(priority_origin: Vector2 = Vector2.ZERO, sort_by_priority: bool = false) -> void:
 	_init_shared_resources()
 	clear_houses()
 
@@ -99,21 +211,12 @@ func generate_houses() -> void:
 		var parcel_rect: Rect2 = parcel_data.get("rect", Rect2())
 		var front_side: int = int(parcel_data.get("front_side", 2))
 		var zone_type: int = int(parcel_data.get("zone_type", -1))
-		var prototype_seed: int = int(parcel_data.get("prototype_seed", rng_seed))
-
-		var facing_dir: Vector3
-		match front_side:
-			0: facing_dir = Vector3(0.0, 0.0, -1.0)
-			1: facing_dir = Vector3(1.0, 0.0, 0.0)
-			2: facing_dir = Vector3(0.0, 0.0, 1.0)
-			3: facing_dir = Vector3(-1.0, 0.0, 0.0)
-			_: facing_dir = parcel_data.get("facing_direction", Vector3(0.0, 0.0, 1.0))
+		var facing_dir := _facing_dir_for_parcel(parcel_data, front_side)
 
 		if parcel_rect.size.x < 5.0 or parcel_rect.size.y < 5.0:
 			continue
 
-		# Evaluar si el lote queda como terreno baldío
-		if _rng.randf() < vacant_lot_probability:
+		if zone_type != HouseZoneType.COMMERCIAL and _rng.randf() < vacant_lot_probability:
 			vacant_parcels.append({
 				"rect": parcel_rect,
 				"front_side": front_side,
@@ -121,25 +224,89 @@ func generate_houses() -> void:
 			})
 			continue
 
-		var house_seed := rng_seed + i * 31337
-		var house_res := _build_single_house(parcel_rect, front_side, facing_dir, house_seed, zone_type, prototype_seed)
-		if not house_res.is_empty() and house_res.get("node") != null:
-			var house_node: Node3D = house_res["node"]
-			add_child(house_node)
-			generated_houses.append({
-				"house_node": house_node,
-				"parcel_rect": parcel_rect,
-				"front_side": front_side,
-				"facing_direction": facing_dir,
-				"house_center": Vector2(parcel_rect.position.x + parcel_rect.size.x * 0.5, parcel_rect.position.y + parcel_rect.size.y * 0.5),
-				"width": house_res.get("width", 8.0),
-				"depth": house_res.get("depth", 8.0),
-				"tier": house_res.get("tier", HouseZoneType.COLONIA_VIEJA),
-				"zone_type": house_res.get("zone_type", HouseZoneType.COLONIA_VIEJA)
-			})
+		var p_center := parcel_rect.position + parcel_rect.size * 0.5
+		_pending_parcel_jobs.append({
+			"parcel_data": parcel_data,
+			"index": i,
+			"house_seed": rng_seed + i * 31337,
+			"facing_dir": facing_dir,
+			"dist_sq": p_center.distance_squared_to(priority_origin)
+		})
 
-	print("[HouseGenerator] Generación completa: %d casas construidas, %d lotes baldíos (Semilla: %d)" % [
-		generated_houses.size(), vacant_parcels.size(), rng_seed
+	if sort_by_priority and _pending_parcel_jobs.size() > 1:
+		_pending_parcel_jobs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return float(a["dist_sq"]) < float(b["dist_sq"])
+		)
+
+
+## Inicia la generación progresiva (time-sliced) priorizando las casas más cercanas a priority_origin.
+func begin_progressive_generation(priority_origin: Vector2 = Vector2.ZERO) -> void:
+	_prepare_generation_jobs(priority_origin, true)
+	_progressive_active = true
+	_progressive_finished = _pending_parcel_jobs.is_empty()
+	if _progressive_finished:
+		if generate_electrical_infrastructure:
+			_generate_electrical_infrastructure()
+		if not defer_object_engine_commit:
+			_commit_standalone_object_engine()
+		_progressive_active = false
+
+
+## Ejecuta un lote acotado por presupuesto de tiempo (microsegundos) de generación de casas.
+func step_progressive_generation(max_usec: int = 4000) -> Dictionary:
+	var built: Array[Dictionary] = []
+	if not _progressive_active or _progressive_finished:
+		return { "done": true, "built": built }
+
+	var t0 := Time.get_ticks_usec()
+	while not _pending_parcel_jobs.is_empty():
+		var job: Dictionary = _pending_parcel_jobs.pop_front()
+		var item := _build_and_register_house(
+			job["parcel_data"],
+			int(job["index"]),
+			int(job["house_seed"]),
+			job["facing_dir"]
+		)
+		if not item.is_empty():
+			built.append(item)
+		if (Time.get_ticks_usec() - t0) >= max_usec:
+			break
+
+	var is_done := _pending_parcel_jobs.is_empty()
+	if is_done:
+		_progressive_finished = true
+		_progressive_active = false
+		if generate_electrical_infrastructure:
+			_generate_electrical_infrastructure()
+		if not defer_object_engine_commit:
+			_commit_standalone_object_engine()
+		print("[HouseGenerator] Generación progresiva completa: %d casas construidas, %d lotes baldíos, %d acometidas CFE (Semilla: %d)" % [
+			generated_houses.size(), vacant_parcels.size(), generated_electrical_entries.size(), rng_seed
+		])
+
+	return { "done": is_done, "built": built }
+
+
+## Punto de entrada principal para generar todas las casas en las parcelas disponibles
+func generate_houses() -> void:
+	_prepare_generation_jobs(Vector2.ZERO, false)
+	for job in _pending_parcel_jobs:
+		_build_and_register_house(
+			job["parcel_data"],
+			int(job["index"]),
+			int(job["house_seed"]),
+			job["facing_dir"]
+		)
+	_pending_parcel_jobs.clear()
+
+	if generate_electrical_infrastructure:
+		_generate_electrical_infrastructure()
+
+	if not defer_object_engine_commit:
+		_commit_standalone_object_engine()
+
+	print("[HouseGenerator] Generación completa: %d casas construidas, %d lotes baldíos, %d acometidas CFE (Semilla: %d)" % [
+		generated_houses.size(), vacant_parcels.size(), generated_electrical_entries.size(), rng_seed
 	])
 
 
@@ -181,6 +348,263 @@ class BoxInstanceCollector:
 		door_entries.append({"pos": pos, "w": width, "h": height, "rot_y": rotation_y, "style": style_id})
 
 
+## Construye una casa individual utilizando el motor procedural nativo de Rust (ProceduralHouseEngine)
+## 100% GPU Instanced con MultiMeshInstance3D (+0 Draw Calls) y tipologías mexicanas auténticas.
+func _build_single_house_procedural_engine(
+	parcel_rect: Rect2,
+	front_side: int,
+	facing_dir: Vector3,
+	house_seed: int,
+	zone_type_override: int = -1,
+	prototype_seed: int = 0
+) -> Dictionary:
+	if _house_engine == null:
+		return {}
+
+	# 1. Dimensiones del lote y rotación según front_side
+	var lot_w: float
+	var lot_d: float
+	var rot_y: float = 0.0
+
+	match front_side:
+		0: # Frente hacia -Z (Norte)
+			rot_y = 0.0
+			lot_w = parcel_rect.size.x
+			lot_d = parcel_rect.size.y
+		1: # Frente hacia +X (Este)
+			rot_y = -PI * 0.5
+			lot_w = parcel_rect.size.y
+			lot_d = parcel_rect.size.x
+		2: # Frente hacia +Z (Sur)
+			rot_y = PI
+			lot_w = parcel_rect.size.x
+			lot_d = parcel_rect.size.y
+		3: # Frente hacia -X (Oeste)
+			rot_y = PI * 0.5
+			lot_w = parcel_rect.size.y
+			lot_d = parcel_rect.size.x
+		_:
+			lot_w = parcel_rect.size.x
+			lot_d = parcel_rect.size.y
+
+	# 2. Tipología de Zona
+	var zone_type: int
+	if zone_type_override >= 0:
+		zone_type = zone_type_override
+	else:
+		var area := lot_w * lot_d
+		if area >= 320.0 or lot_w >= 18.0:
+			zone_type = 2 # ZONA_X
+		elif lot_w <= 7.5:
+			zone_type = 1 # COLONIA_NUEVA
+		else:
+			zone_type = 0 # COLONIA_VIEJA
+
+	# Convertir a metros enteros estrictamente contenidos en el lote (estándar OTXO 15..19m x 20..26m, 300-450m²)
+	var w: int = clampi(int(floor(lot_w - 0.1)), 15, 19) if zone_type == 3 else clampi(int(floor(lot_w - 0.2)), 4, 32)
+	var d: int = clampi(int(floor(lot_d - 0.1)), 20, 26) if zone_type == 3 else clampi(int(floor(lot_d - 0.2)), 6, 32)
+
+	# 3. Generar casa con el motor procedural Rust (GPU Instancing)
+	var res: Dictionary = _house_engine.generate_house(w, d, zone_type, house_seed, show_roofs)
+	if res.is_empty() or not res.has("solid_multimesh"):
+		return {}
+
+	var house_node := Node3D.new()
+	house_node.name = "House_%s_%d" % [_zone_name(zone_type), house_seed % 10000]
+	var anchor_pos := Vector3(
+		parcel_rect.position.x + parcel_rect.size.x * 0.5,
+		0.0,
+		parcel_rect.position.y + parcel_rect.size.y * 0.5
+	)
+	if zone_type == 3 and lot_d > float(d) + 0.4:
+		anchor_pos += facing_dir.normalized() * ((lot_d - float(d)) * 0.5 - 0.1)
+	house_node.position = anchor_pos
+	house_node.rotation.y = rot_y
+
+	# 4a. Paredes Exteriores con Texture2DArray compartido (CityTextureManager)
+	var ext_walls_mm: MultiMesh = res.get("ext_walls_multimesh", null)
+	if ext_walls_mm:
+		var ext_inst := MultiMeshInstance3D.new()
+		ext_inst.name = "ExtWallsMultiMesh"
+		ext_inst.multimesh = ext_walls_mm
+		var layer_idx: int
+		if zone_type == 3:
+			layer_idx = CityTextureManager.get_wall_layer("amarilla")
+		else:
+			var wall_keys: Array[String] = CityTextureManager.get_all_wall_keys()
+			var wall_key: String = wall_keys[int((house_seed ^ (house_seed >> 5)) & 0x7FFFFFFF) % wall_keys.size()]
+			layer_idx = CityTextureManager.get_wall_layer(wall_key)
+		ext_inst.material_override = CityTextureManager.get_walls_shared_material()
+		ext_inst.set_instance_shader_parameter("wall_layer", layer_idx)
+		ext_inst.visibility_range_end = 220.0
+		ext_inst.visibility_range_end_margin = 25.0
+		ext_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		house_node.add_child(ext_inst)
+
+	# 4b. Estructura interna sólida (muros interiores, pisos, techos, marcos)
+	var solid_mm: MultiMesh = res.get("solid_multimesh", null)
+	if solid_mm:
+		var solid_inst := MultiMeshInstance3D.new()
+		solid_inst.name = "SolidMultiMesh"
+		solid_inst.multimesh = solid_mm
+		solid_inst.material_override = _mat_solid
+		solid_inst.visibility_range_end = 110.0
+		solid_inst.visibility_range_end_margin = 15.0
+		solid_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		house_node.add_child(solid_inst)
+
+	# 4c. Cristales de ventanas (1 Draw Call translúcido)
+	var glass_mm: MultiMesh = res.get("glass_multimesh", null)
+	if glass_mm:
+		var glass_inst := MultiMeshInstance3D.new()
+		glass_inst.name = "GlassMultiMesh"
+		glass_inst.multimesh = glass_mm
+		glass_inst.material_override = _mat_glass
+		glass_inst.visibility_range_end = 130.0
+		glass_inst.visibility_range_end_margin = 15.0
+		glass_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		house_node.add_child(glass_inst)
+
+	# 4d. Columnas y basamentos estructurales
+	var columns_mm: MultiMesh = res.get("columns_multimesh", null)
+	if columns_mm:
+		var col_inst := MultiMeshInstance3D.new()
+		col_inst.name = "ColumnsMultiMesh"
+		col_inst.multimesh = columns_mm
+		col_inst.material_override = CityTextureManager.get_walls_shared_material()
+		col_inst.set_instance_shader_parameter("wall_layer", CityTextureManager.get_wall_layer("gris"))
+		col_inst.visibility_range_end = 180.0
+		col_inst.visibility_range_end_margin = 20.0
+		col_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		house_node.add_child(col_inst)
+
+	# 5. Colisiones físicas exactas (StaticBody3D)
+	var col_boxes: Array = res.get("collision_boxes", [])
+	if not col_boxes.is_empty():
+		var col_body := StaticBody3D.new()
+		col_body.name = "HouseCollision"
+		for b_dict in col_boxes:
+			var c_shape := CollisionShape3D.new()
+			var b_shape := BoxShape3D.new()
+			var raw_size: Vector3 = b_dict.get("size", Vector3.ONE)
+			b_shape.size = Vector3(maxf(0.05, absf(raw_size.x)), maxf(0.05, absf(raw_size.y)), maxf(0.05, absf(raw_size.z)))
+			c_shape.shape = b_shape
+			c_shape.position = b_dict.get("position", Vector3.ZERO)
+			col_body.add_child(c_shape)
+		house_node.add_child(col_body)
+
+	# 6. Puerta frontal texturizada (WoodenDoor)
+	var door_data: Array = res.get("doors", [])
+	var main_door_dict: Dictionary = {}
+	for door_entry in door_data:
+		if door_entry.get("is_main", false):
+			main_door_dict = door_entry
+			break
+	if main_door_dict.is_empty() and not door_data.is_empty():
+		main_door_dict = door_data[0]
+
+	if not main_door_dict.is_empty() and zone_type != 3:
+		var door_pos: Vector3 = main_door_dict.get("position", Vector3.ZERO)
+		var door_size: Vector3 = main_door_dict.get("size", Vector3(0.85, 2.10, 0.06))
+		var door_rot_y: float = main_door_dict.get("rotation_y", 0.0)
+
+		var door_node := WoodenDoor.new()
+		door_node.name = "FrontDoor"
+		door_node.door_width = door_size.x
+		door_node.door_height = door_size.y
+		door_node.door_thickness = door_size.z
+		door_node.door_style = int(main_door_dict.get("style_id", 0)) % 8
+		door_node.position = door_pos
+		door_node.rotation.y = door_rot_y
+		house_node.add_child(door_node)
+
+	# 6b. Protecciones de herrería en ventanas (WindowGrilleSystem, omitir en comercios)
+	if generate_window_grilles and zone_type != 3:
+		var windows_data: Array = res.get("windows", [])
+		if not windows_data.is_empty():
+			var grilles := WindowGrilleSystem.build_house_grilles(windows_data, house_seed, zone_type)
+			if grilles:
+				for g_child in grilles.get_children():
+					if g_child is GeometryInstance3D:
+						g_child.visibility_range_end = 90.0
+						g_child.visibility_range_end_margin = 10.0
+						g_child.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+				house_node.add_child(grilles)
+
+	# 6c. Escaleras e interiores amueblados (casas + OTXOs) preparados en ObjectBuilder (espacio local de ciudad)
+	var house_local_xf := Transform3D(Basis(Vector3.UP, rot_y), house_node.position)
+	var obj_builder: ObjectBuilder = null
+	if generate_stairs or generate_interiors:
+		obj_builder = ObjectBuilderScript.new()
+		if generate_stairs and zone_type != 3 and res.has("stair"):
+			StairRecipeScript.build_from_house_result(obj_builder, house_local_xf, res, float(w), float(d), zone_type)
+		if generate_interiors:
+			HouseFurniturePlannerScript.populate_house_interior(obj_builder, res, house_local_xf, float(w), float(d), zone_type, house_seed)
+		if obj_builder.get_total_instances() <= 0:
+			obj_builder = null
+
+	# 6d. Posición segura en fachada sólida para medidor/mufa incrustada de Colonia Vieja
+	var facade_meter_plan: Dictionary = {}
+	if generate_electrical_infrastructure and zone_type == HouseZoneType.COLONIA_VIEJA:
+		facade_meter_plan = HouseFurniturePlannerScript.find_safe_facade_meter_position(
+			res, house_local_xf, float(w), float(d)
+		)
+
+	# 7. Detalles y desgaste de pared (solo casas residenciales; OTXOs conservan pintura corporativa limpia)
+	var wall_details: Array = res.get("wall_details", [])
+	if zone_type != HouseZoneType.COMMERCIAL and not wall_details.is_empty():
+		var decals_inst := CityTextureManager.create_house_decals_multimesh(wall_details)
+		if decals_inst:
+			decals_inst.visibility_range_end = 75.0
+			decals_inst.visibility_range_end_margin = 10.0
+			decals_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			house_node.add_child(decals_inst)
+
+	# 8. Placa de asfalto del estacionamiento OTXO + Props Comerciales Exteriores
+	var comm_data: Dictionary = res.get("commercial", {})
+	if not comm_data.is_empty():
+		var asphalt_body := StaticBody3D.new()
+		asphalt_body.name = "LotAsphalt"
+		asphalt_body.position = Vector3(0.0, -0.002, 0.0)
+		var asphalt_mesh := BoxMesh.new()
+		asphalt_mesh.size = Vector3(float(w), 0.04, float(d))
+		var asphalt_mat := StandardMaterial3D.new()
+		asphalt_mat.albedo_color = Color(0.18, 0.19, 0.21)
+		asphalt_mat.roughness = 0.94
+		var asphalt_inst := MeshInstance3D.new()
+		asphalt_inst.mesh = asphalt_mesh
+		asphalt_inst.material_override = asphalt_mat
+		asphalt_inst.visibility_range_end = 220.0
+		asphalt_inst.visibility_range_end_margin = 20.0
+		asphalt_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		asphalt_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		asphalt_body.add_child(asphalt_inst)
+		var asphalt_col := CollisionShape3D.new()
+		var asphalt_box := BoxShape3D.new()
+		asphalt_box.size = asphalt_mesh.size
+		asphalt_col.shape = asphalt_box
+		asphalt_body.add_child(asphalt_col)
+		house_node.add_child(asphalt_body)
+
+		CommercialPropsBuilder.build_all_commercial_elements(house_node, comm_data, res.get("rooms", []), float(w), float(d), false)
+
+	return {
+		"node": house_node,
+		"width": float(w),
+		"depth": float(d),
+		"lot_w": lot_w,
+		"lot_d": lot_d,
+		"wall_h": 3.40 if zone_type == 2 else (3.20 if zone_type == 3 else 2.80),
+		"tier": zone_type,
+		"zone_type": zone_type,
+		"rot_y": rot_y,
+		"anchor_pos": house_node.position,
+		"house_seed": house_seed,
+		"object_builder": obj_builder,
+		"facade_meter_plan": facade_meter_plan
+	}
+
+
 func _build_single_house(
 	parcel_rect: Rect2,
 	front_side: int,
@@ -189,6 +613,12 @@ func _build_single_house(
 	zone_type_override: int = -1,
 	prototype_seed: int = 0
 ) -> Dictionary:
+	# Si ProceduralHouseEngine (Rust) está disponible, usar el nuevo motor procedural nativo:
+	if _house_engine != null:
+		var pe_res := _build_single_house_procedural_engine(parcel_rect, front_side, facing_dir, house_seed, zone_type_override, prototype_seed)
+		if not pe_res.is_empty():
+			return pe_res
+
 	var h_rng := RandomNumberGenerator.new()
 	h_rng.seed = house_seed
 
@@ -843,9 +1273,222 @@ func _pick_palette(zone: HouseZoneType, rng: RandomNumberGenerator, proto_seed: 
 	}
 
 
-func _zone_name(zone: HouseZoneType) -> String:
+func _zone_name(zone: int) -> String:
 	match zone:
-		HouseZoneType.COLONIA_VIEJA: return "ColoniaVieja"
-		HouseZoneType.COLONIA_NUEVA: return "ColoniaNueva_Infonavit"
-		HouseZoneType.ZONA_X: return "ZonaX_Luxury"
+		0, HouseZoneType.COLONIA_VIEJA: return "ColoniaVieja"
+		1, HouseZoneType.COLONIA_NUEVA: return "ColoniaNueva_Infonavit"
+		2, HouseZoneType.ZONA_X: return "ZonaX_Luxury"
+		3, HouseZoneType.COMMERCIAL: return "Commercial_OTXO"
 	return "House"
+
+
+# ==============================================================================
+# INFRAESTRUCTURA ELÉCTRICA PROCEDURAL POR MANZANA (MUFAS, MEDIDORES, SWITCHES)
+# ==============================================================================
+
+func _generate_electrical_infrastructure() -> void:
+	generated_electrical_entries.clear()
+	var infonavit_groups: Dictionary = {} # "block_frontSide" -> Array[Dictionary]
+
+	for h in generated_houses:
+		var zone_type: int = int(h.get("zone_type", 0))
+		if zone_type == HouseZoneType.COMMERCIAL:
+			continue
+
+		if zone_type == HouseZoneType.COLONIA_VIEJA:
+			_emit_wall_embedded_meter(h)
+		elif zone_type == HouseZoneType.ZONA_X:
+			_emit_single_corner_pillar(h)
+		elif zone_type == HouseZoneType.COLONIA_NUEVA:
+			var g_key := "%d_%d" % [int(h.get("block_index", 0)), int(h.get("front_side", 0))]
+			if not infonavit_groups.has(g_key):
+				infonavit_groups[g_key] = []
+			infonavit_groups[g_key].append(h)
+
+	for g_key in infonavit_groups:
+		var group: Array = infonavit_groups[g_key]
+		if group.is_empty():
+			continue
+
+		var f_side: int = int(group[0].get("front_side", 0))
+		var along_x := (f_side == 0 or f_side == 2)
+		group.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var ra: Rect2 = a["parcel_rect"]
+			var rb: Rect2 = b["parcel_rect"]
+			return (ra.position.x < rb.position.x) if along_x else (ra.position.y < rb.position.y)
+		)
+
+		var idx := 0
+		while idx < group.size():
+			var ha: Dictionary = group[idx]
+			if idx + 1 < group.size():
+				var hb: Dictionary = group[idx + 1]
+				if _are_adjacent_streetfront_lots(ha, hb, along_x, f_side):
+					_emit_shared_dual_pillar(ha, hb, along_x, f_side)
+					idx += 2
+					continue
+			_emit_single_corner_pillar(ha)
+			idx += 1
+
+
+func _emit_wall_embedded_meter(house_entry: Dictionary) -> void:
+	var plan: Dictionary = house_entry.get("facade_meter_plan", {})
+	if plan.is_empty():
+		return
+
+	var meter_pos: Vector3 = plan["meter_world_pos"]
+	var switch_pos: Vector3 = plan["switch_world_pos"]
+	var meter_rot: float = float(plan.get("rotation_y", 0.0))
+	var meter_basis := Basis(Vector3.UP, meter_rot)
+	var meter_t := Transform3D(meter_basis, meter_pos)
+	var switch_t := Transform3D(meter_basis, switch_pos)
+
+	var h_node: Node = house_entry.get("house_node", null)
+	var h_name: String = h_node.name if h_node != null else "ColoniaVieja"
+	var h_seed: int = int(house_entry.get("house_seed", 0))
+	var params := {
+		"pillar_mode": ElectricServicePillarRecipeScript.PillarMode.WALL_EMBEDDED,
+		"house_id_top": h_name,
+		"meter_id_top": "CFE-CV-%04d" % absi(h_seed % 10000),
+		"switch_transform": switch_t,
+		"include_wall_mufa": true
+	}
+
+	var e_builder := ObjectBuilderScript.new()
+	ElectricServicePillarRecipeScript.build(e_builder, meter_t, params)
+	var levers := ElectricServicePillarRecipeScript.get_switch_lever_specs(meter_t, params)
+	generated_electrical_entries.append({
+		"anchor_pos": house_entry.get("anchor_pos", meter_pos),
+		"builder": e_builder,
+		"levers": levers
+	})
+
+
+func _emit_single_corner_pillar(house_entry: Dictionary) -> void:
+	var rect: Rect2 = house_entry["parcel_rect"]
+	var f_side: int = int(house_entry.get("front_side", 0))
+	var f_dir: Vector3 = house_entry.get("facing_direction", Vector3(0.0, 0.0, 1.0))
+	var edge_info := _get_lot_front_edge(rect, f_side)
+	var t_len: float = edge_info["t_max"] - edge_info["t_min"]
+	var t_pos: float = edge_info["t_min"] + minf(0.65, t_len * 0.25)
+	var pos := _make_pillar_pos(t_pos, edge_info["front_coord"], edge_info["inward_sign"], f_side)
+	var rot_y := atan2(f_dir.x, f_dir.z)
+	var pillar_t := Transform3D(Basis(Vector3.UP, rot_y), pos)
+
+	var h_node: Node = house_entry.get("house_node", null)
+	var h_name: String = h_node.name if h_node != null else "LoteIndividual"
+	var h_seed: int = int(house_entry.get("house_seed", 0))
+	var params := {
+		"pillar_mode": ElectricServicePillarRecipeScript.PillarMode.SINGLE_MONO,
+		"house_id_top": h_name,
+		"meter_id_top": "CFE-IND-%04d" % absi(h_seed % 10000)
+	}
+
+	var e_builder := ObjectBuilderScript.new()
+	ElectricServicePillarRecipeScript.build(e_builder, pillar_t, params)
+	var levers := ElectricServicePillarRecipeScript.get_switch_lever_specs(pillar_t, params)
+	generated_electrical_entries.append({
+		"anchor_pos": pos,
+		"builder": e_builder,
+		"levers": levers
+	})
+
+
+func _emit_shared_dual_pillar(ha: Dictionary, hb: Dictionary, along_x: bool, f_side: int) -> void:
+	var ra: Rect2 = ha["parcel_rect"]
+	var rb: Rect2 = hb["parcel_rect"]
+	var ea := _get_lot_front_edge(ra, f_side)
+	var eb := _get_lot_front_edge(rb, f_side)
+	var shared_t: float = (ea["t_max"] + eb["t_min"]) * 0.5
+	if not along_x:
+		shared_t = (ea["t_max"] + eb["t_min"]) * 0.5
+	var pos := _make_pillar_pos(shared_t, ea["front_coord"], ea["inward_sign"], f_side)
+	var f_dir: Vector3 = ha.get("facing_direction", Vector3(0.0, 0.0, 1.0))
+	var rot_y := atan2(f_dir.x, f_dir.z)
+	var pillar_t := Transform3D(Basis(Vector3.UP, rot_y), pos)
+
+	var node_a: Node = ha.get("house_node", null)
+	var node_b: Node = hb.get("house_node", null)
+	var name_a: String = node_a.name if node_a != null else "InfonavitA"
+	var name_b: String = node_b.name if node_b != null else "InfonavitB"
+	var seed_a: int = int(ha.get("house_seed", 0))
+	var seed_b: int = int(hb.get("house_seed", 0))
+
+	var params := {
+		"pillar_mode": ElectricServicePillarRecipeScript.PillarMode.SHARED_DUAL,
+		"house_id_top": name_a,
+		"house_id_bottom": name_b,
+		"meter_id_top": "CFE-CN-%04dA" % absi(seed_a % 10000),
+		"meter_id_bottom": "CFE-CN-%04dB" % absi(seed_b % 10000)
+	}
+
+	var e_builder := ObjectBuilderScript.new()
+	ElectricServicePillarRecipeScript.build(e_builder, pillar_t, params)
+	var levers := ElectricServicePillarRecipeScript.get_switch_lever_specs(pillar_t, params)
+	generated_electrical_entries.append({
+		"anchor_pos": pos,
+		"builder": e_builder,
+		"levers": levers
+	})
+
+
+func _are_adjacent_streetfront_lots(ha: Dictionary, hb: Dictionary, along_x: bool, f_side: int) -> bool:
+	var ra: Rect2 = ha["parcel_rect"]
+	var rb: Rect2 = hb["parcel_rect"]
+	var ea := _get_lot_front_edge(ra, f_side)
+	var eb := _get_lot_front_edge(rb, f_side)
+	var tangent_gap := absf(float(eb["t_min"]) - float(ea["t_max"])) if along_x else absf(float(eb["t_min"]) - float(ea["t_max"]))
+	var front_align := absf(float(eb["front_coord"]) - float(ea["front_coord"]))
+	return tangent_gap < 0.50 and front_align < 0.50
+
+
+func _get_lot_front_edge(rect: Rect2, f_side: int) -> Dictionary:
+	# Garantiza retranqueo de 0.27 m dentro del predio para no invadir jamás la banqueta
+	match f_side:
+		0: # Norte (-Z): cara frontal en rect.position.y, interior hacia +Z
+			return { "t_min": rect.position.x, "t_max": rect.end.x, "front_coord": rect.position.y, "inward_sign": 1.0 }
+		1: # Este (+X): cara frontal en rect.end.x, interior hacia -X
+			return { "t_min": rect.position.y, "t_max": rect.end.y, "front_coord": rect.end.x, "inward_sign": -1.0 }
+		2: # Sur (+Z): cara frontal en rect.end.y, interior hacia -Z
+			return { "t_min": rect.position.x, "t_max": rect.end.x, "front_coord": rect.end.y, "inward_sign": -1.0 }
+		_: # Oeste (-X): cara frontal en rect.position.x, interior hacia +X
+			return { "t_min": rect.position.y, "t_max": rect.end.y, "front_coord": rect.position.x, "inward_sign": 1.0 }
+
+
+func _make_pillar_pos(t_pos: float, front_coord: float, inward_sign: float, f_side: int) -> Vector3:
+	var inset := 0.27 * inward_sign
+	if f_side == 0 or f_side == 2:
+		return Vector3(t_pos, 0.0, front_coord + inset)
+	return Vector3(front_coord + inset, 0.0, t_pos)
+
+
+func _commit_standalone_object_engine() -> void:
+	if generated_interior_entries.is_empty() and generated_electrical_entries.is_empty():
+		return
+
+	var engine := ObjectEngineScript.new()
+	engine.name = "HouseObjectEngine"
+	add_child(engine)
+	var master_builder := engine.get_builder()
+
+	for item in generated_interior_entries:
+		master_builder.merge_from(item["builder"])
+
+	var levers_root: Node3D = null
+	if not generated_electrical_entries.is_empty():
+		levers_root = Node3D.new()
+		levers_root.name = "ElectricalSwitchLevers"
+		add_child(levers_root)
+
+	for e_idx in range(generated_electrical_entries.size()):
+		var entry: Dictionary = generated_electrical_entries[e_idx]
+		master_builder.merge_from(entry["builder"])
+		for spec in entry.get("levers", []):
+			var lever := ElectricSwitchLeverScript.new()
+			lever.name = "SwitchLever_%d_%s" % [e_idx, str(spec.get("slot", "0"))]
+			lever.meter_id = str(spec.get("meter_id", "CFE-0000"))
+			lever.assigned_house_id = str(spec.get("house_id", ""))
+			lever.transform = spec.get("transform", Transform3D.IDENTITY)
+			levers_root.add_child(lever)
+
+	engine.commit()

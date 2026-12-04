@@ -114,10 +114,13 @@ const HOUSE_LOOSE_BAG_PROPS: Array[String] = [
 ## Intentos de reubicacion al azar por arbol antes de rendirse (lotes chicos
 ## o con la casa ocupando casi todo el patio pueden no tener espacio libre).
 @export_range(1, 20, 1) var yard_tree_placement_attempts: int = 10
+@export var defer_tree_instantiation: bool = false
 
 var _rng: RandomNumberGenerator
 var _generated_root: Node3D
 var _sewer_template: Node3D
+var _otxo_exclusion_rects: Array[Rect2] = []
+var deferred_tree_requests: Array[Dictionary] = []
 
 
 ## Punto de entrada unico - lo llama CityBlockGenerator._run_decoration_pass
@@ -130,12 +133,20 @@ func generate_decorations(house_generator: HouseGenerator) -> void:
 	_generated_root = Node3D.new()
 	_generated_root.name = "GeneratedDecorations"
 	add_child(_generated_root)
+	deferred_tree_requests.clear()
 
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = rng_seed
 
 	if house_generator == null:
 		return
+
+	_otxo_exclusion_rects.clear()
+	for spec in house_generator.generated_houses:
+		if int(spec.get("zone_type", 0)) == 3:
+			var r: Rect2 = spec.get("parcel_rect", Rect2())
+			if r.size.x > 0.5 and r.size.y > 0.5:
+				_otxo_exclusion_rects.append(r.grow(4.5))
 
 	var vacant_lots_decorated := 0
 	var vacant_props_placed := 0
@@ -208,6 +219,8 @@ func _scatter_vacant_lot(parcel: Dictionary) -> int:
 ## 1-2 bolsas sueltas al lado. Devuelve true si en efecto se coloco algo
 ## (el sorteo de house_trash_can_chance eligio esta casa).
 func _scatter_house_trash_can(spec: Dictionary) -> bool:
+	if int(spec.get("zone_type", 0)) == 3:
+		return false
 	if _rng.randf() >= house_trash_can_chance:
 		return false
 
@@ -265,22 +278,43 @@ func _lateral_offset(extent: float) -> float:
 ## al borde del lote (ahi va la reja, ver HouseGenerator._build_fence_perimeter
 ## - asi ningun arbol queda "en medio de una valla") y menos la huella de la
 ## casa con un margen extra (para que ningun arbol quede pegado o encima de
-## la construccion). Devuelve cuantos arboles se colocaron de verdad.
+## Patio de una casa ya generada = su parcel_rect, menos una franja pegada
+## al borde del lote y menos la huella de la casa con un margen amplio para
+## que las ramas y copa del árbol no penetren jamás las paredes ni ventanas.
 func _scatter_house_yard_trees(spec: Dictionary) -> int:
+	var zone_type: int = int(spec.get("zone_type", 0))
+	if zone_type == 3:
+		return 0
+	var parcel_rect: Rect2 = spec.get("parcel_rect", Rect2())
+
+	# Las casas de COLONIA_VIEJA (pared con pared) y COLONIA_NUEVA (lotes estrechos)
+	# solo deben tener árboles si el patio es amplio (profundidad >= 22.0m y ancho >= 11.0m),
+	# de lo contrario las ramas penetran los dormitorios y ventanas.
+	if zone_type != 2: # No es ZONA_X (donde sí hay grandes jardines a 4 vientos)
+		if parcel_rect.size.x < 11.0 or parcel_rect.size.y < 22.0:
+			return 0
+
 	if _rng.randf() >= house_yard_tree_chance:
 		return 0
 
-	var parcel_rect: Rect2 = spec.get("parcel_rect", Rect2())
 	var allowed_rect: Rect2 = parcel_rect.grow(-yard_tree_edge_clearance)
 	if allowed_rect.size.x <= 0.5 or allowed_rect.size.y <= 0.5:
 		return 0
 
 	var house_center: Vector2 = spec.get("house_center", parcel_rect.position + parcel_rect.size * 0.5)
-	var house_width: float = spec.get("width", 0.0)
-	var house_depth: float = spec.get("depth", 0.0)
+	var front_side: int = int(spec.get("front_side", 2))
+	var raw_w: float = spec.get("width", 0.0)
+	var raw_d: float = spec.get("depth", 0.0)
+
+	# Alinear dimensiones de la casa con el espacio mundial (si front_side es Este u Oeste, los ejes X y Z se invierten)
+	var house_size_x: float = raw_d if (front_side == 1 or front_side == 3) else raw_w
+	var house_size_z: float = raw_w if (front_side == 1 or front_side == 3) else raw_d
+
+	# Margen de seguridad amplio (al menos 3.5m) para que la copa y ramas del ProceduralTree no penetren la casa
+	var clearance: float = 3.5
 	var house_rect := Rect2(
-		house_center - Vector2(house_width, house_depth) * 0.5, Vector2(house_width, house_depth)
-	).grow(yard_tree_house_clearance)
+		house_center - Vector2(house_size_x, house_size_z) * 0.5, Vector2(house_size_x, house_size_z)
+	).grow(clearance)
 
 	var count := _rng.randi_range(house_yard_tree_min, house_yard_tree_max)
 	var placed := 0
@@ -314,32 +348,56 @@ func _scatter_vacant_lot_trees(parcel: Dictionary) -> int:
 ## no caiga dentro de `exclude_rect` (la huella de la casa, ya con margen -
 ## un Rect2() de tamaño cero nunca contiene ningun punto, asi que tambien
 ## sirve para el caso "sin casa que evitar" de los lotes baldios).
-## Reintenta hasta yard_tree_placement_attempts veces antes de rendirse
-## (patios chicos o con la casa ocupando casi todo el lote pueden no tener
-## espacio libre en algun intento al azar).
+## Reintenta hasta yard_tree_placement_attempts veces antes de rendirse.
 func _place_yard_tree(allowed_rect: Rect2, exclude_rect: Rect2) -> bool:
+	var is_house_yard := (exclude_rect.size.x > 0.0)
 	for attempt in range(yard_tree_placement_attempts):
 		var local_x := _rng.randf_range(allowed_rect.position.x, allowed_rect.position.x + allowed_rect.size.x)
 		var local_z := _rng.randf_range(allowed_rect.position.y, allowed_rect.position.y + allowed_rect.size.y)
-		if exclude_rect.size.x > 0.0 and exclude_rect.size.y > 0.0 and exclude_rect.has_point(Vector2(local_x, local_z)):
+		var pt := Vector2(local_x, local_z)
+		if is_house_yard and exclude_rect.has_point(pt):
+			continue
+		var near_otxo := false
+		for ex_r in _otxo_exclusion_rects:
+			if ex_r.has_point(pt):
+				near_otxo = true
+				break
+		if near_otxo:
 			continue
 
-		var tree := ProceduralTree.new()
+		var profile_id := ""
 		var roll := _rng.randf()
-		if exclude_rect.size.x <= 0.0 and roll < 0.20:
-			tree.profile_id = "dead_tree"
+		if not is_house_yard and roll < 0.20:
+			profile_id = "dead_tree"
+		elif is_house_yard:
+			# En patios residenciales usar especies esbeltas o compactas para no invadir ventanas ni techos
+			profile_id = "autumn_birch" if roll < 0.60 else "shrub_sapling"
 		elif roll < 0.60:
-			tree.profile_id = "classic_oak"
+			profile_id = "classic_oak"
 		elif roll < 0.85:
-			tree.profile_id = "autumn_birch"
+			profile_id = "autumn_birch"
 		else:
-			tree.profile_id = "pine_boreal"
+			profile_id = "pine_boreal"
 
-		tree.tree_seed = _rng.randi()
+		var tree_seed_val := _rng.randi()
+		var rot_y := _rng.randf_range(0.0, TAU)
+		var scale_factor := _rng.randf_range(0.50, 0.70) if is_house_yard else _rng.randf_range(yard_tree_scale_min, yard_tree_scale_max)
+
+		if defer_tree_instantiation:
+			deferred_tree_requests.append({
+				"pos": Vector3(local_x, 0.0, local_z),
+				"profile_id": profile_id,
+				"scale": scale_factor,
+				"rotation_y": rot_y
+			})
+			return true
+
+		var tree := ProceduralTree.new()
+		tree.profile_id = profile_id
+		tree.tree_seed = tree_seed_val
 		_generated_root.add_child(tree)
 		tree.position = Vector3(local_x, 0.0, local_z)
-		tree.rotation.y = _rng.randf_range(0.0, TAU)
-		var scale_factor := _rng.randf_range(yard_tree_scale_min, yard_tree_scale_max)
+		tree.rotation.y = rot_y
 		tree.scale = Vector3.ONE * scale_factor
 		_add_tree_collision(tree)
 		return true
@@ -422,6 +480,17 @@ func _place_prop(instance: Node3D, x: float, z: float, rotation_y: float, scale_
 	socket.scale = Vector3.ONE * scale_factor
 	instance.transform = Transform3D(Basis(), Vector3(0.0, -local_aabb.position.y, 0.0))
 	socket.add_child(instance)
+	_apply_prop_visibility_cull(instance)
+
+
+func _apply_prop_visibility_cull(node: Node) -> void:
+	if node is GeometryInstance3D:
+		var geom := node as GeometryInstance3D
+		geom.visibility_range_end = 65.0
+		geom.visibility_range_end_margin = 10.0
+		geom.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	for child in node.get_children():
+		_apply_prop_visibility_cull(child)
 
 
 ## Instancia (una sola vez, oculta) el pack combinado de drenaje y

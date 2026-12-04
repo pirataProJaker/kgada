@@ -16,7 +16,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 // • Capa 31 / 27: Rejillas metálicas y suelo de talleres / hangares.
 // • Capa 17 / 25: Tierra, grava y terreno verde oliva de camuflaje.
 
-uniform sampler2DArray tile_array : source_color, filter_nearest_mipmap, repeat_enable;
+uniform sampler2DArray tile_array : source_color, filter_nearest, repeat_enable;
 uniform float hazard_zoom : hint_range(0.1, 4.0, 0.05) = 1.0;
 uniform bool continuous_hazard = false;
 

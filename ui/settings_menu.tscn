@@ -204,7 +204,7 @@ text = "Distancia de chunks"
 [node name="ChunksSpin" type="SpinBox" parent="Panel/VBox/Content/GraphicsPanel/ChunksRow"]
 layout_mode = 2
 min_value = 1.0
-max_value = 4.0
+max_value = 8.0
 step = 1.0
 value = 1.0
 

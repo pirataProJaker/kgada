@@ -17,6 +17,7 @@ const ObjectEngineScript = preload("res://world/object_engine/object_engine.gd")
 const ObjectBuilderScript = preload("res://world/object_engine/object_builder.gd")
 const BarrierGateRecipeScript = preload("res://world/object_engine/recipes/barrier_gate_recipe.gd")
 const SandbagsRecipesScript = preload("res://world/object_engine/recipes/sandbags_recipes.gd")
+const MilitaryPillarRecipeScript = preload("res://world/object_engine/recipes/military_pillar_recipe.gd")
 
 const GroundShader = preload("res://world/facility/facility_ground.gdshader")
 static var _ground_texture_array: Texture2DArray = null
@@ -30,7 +31,7 @@ static var _ground_texture_array: Texture2DArray = null
 
 @export_group("Materiales Tácticos")
 @export var ground_texture: Texture2D = preload("res://assets/textures/military/military_tile_04_r0_c3.png")
-@export var wall_texture: Texture2D = preload("res://assets/textures/military/walls/military_wall_04_r0_c3.png")
+@export var wall_texture: Texture2D = preload("res://assets/textures/military/military_tile_01_r0_c0.png")
 @export var concrete_texture: Texture2D = preload("res://assets/textures/military/walls/military_wall_02_r0_c1.png")
 
 var _facility_engine: Variant = null
@@ -76,7 +77,7 @@ static func get_ground_texture_array() -> Texture2DArray:
 		if img and not img.is_empty():
 			img.convert(Image.FORMAT_RGBA8)
 			if img.get_width() != 256 or img.get_height() != 256:
-				img.resize(256, 256, Image.INTERPOLATE_LANCZOS)
+				img.resize(256, 256, Image.INTERPOLATE_NEAREST)
 			img.generate_mipmaps()
 			images.append(img)
 		else:
@@ -169,15 +170,17 @@ func _setup_multimeshes(data: Dictionary) -> void:
 		g_inst.material_override = ground_shader_mat
 		_content_root.add_child(g_inst)
 
-	# 2. Material de Muro Perimetral (Verde oliva militar con triplanar)
+	# 2. Material de Muro Perimetral (military_tile_01_r0_c0, sin suavizado, repetición 1:1 continua)
 	var wall_mat := StandardMaterial3D.new()
 	wall_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	wall_mat.vertex_color_use_as_albedo = true
 	wall_mat.roughness = 0.85
 	wall_mat.albedo_texture = wall_texture
+	wall_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	wall_mat.uv1_triplanar = true
-	wall_mat.uv1_triplanar_sharpness = 8.0
-	wall_mat.uv1_scale = Vector3(0.20, 0.20, 0.20)
+	wall_mat.uv1_world_triplanar = true
+	wall_mat.uv1_triplanar_sharpness = 32.0
+	wall_mat.uv1_scale = Vector3(1.0, 1.0, 1.0)
 
 	if data.has("perimeter_multimesh"):
 		var p_inst := MultiMeshInstance3D.new()
@@ -186,15 +189,17 @@ func _setup_multimeshes(data: Dictionary) -> void:
 		p_inst.material_override = wall_mat
 		_content_root.add_child(p_inst)
 
-	# 3. Material de Estructuras (Cuarteles, Hangares, Garitas, Búnker, Talleres)
+	# 3. Material de Estructuras (Cuarteles, Hangares, Garitas, Búnker, Talleres, sin suavizado, repetición 1:1)
 	var struct_mat := StandardMaterial3D.new()
 	struct_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	struct_mat.vertex_color_use_as_albedo = true
 	struct_mat.roughness = 0.82
 	struct_mat.albedo_texture = concrete_texture
+	struct_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	struct_mat.uv1_triplanar = true
-	struct_mat.uv1_triplanar_sharpness = 8.0
-	struct_mat.uv1_scale = Vector3(0.20, 0.20, 0.20)
+	struct_mat.uv1_world_triplanar = true
+	struct_mat.uv1_triplanar_sharpness = 32.0
+	struct_mat.uv1_scale = Vector3(1.0, 1.0, 1.0)
 
 	if data.has("structures_multimesh"):
 		var s_inst := MultiMeshInstance3D.new()
@@ -262,8 +267,81 @@ func _setup_object_props(data: Dictionary) -> void:
 						SandbagsRecipesScript.SandbagRecipe.build(builder, sack_t, {
 							"variation": (layer * 5 + sack_idx) % 20
 						})
+			"military_pillar":
+				# Pilar perimetral táctico más alto que los muros (3.90m vs 3.60m)
+				MilitaryPillarRecipeScript.build(builder, t, {
+					"height": 3.90,
+					"section_size": 0.30,
+					"wall_height": 3.60
+				})
+
+	# Si la lista de props no traía pilares perimetrales, generarlos proceduralmente de respaldo:
+	var has_pillars := false
+	for p in props_list:
+		if p is Dictionary and p.get("recipe", "") == "military_pillar":
+			has_pillars = true
+			break
+	if not has_pillars:
+		_generate_fallback_perimeter_pillars(builder, width_m, depth_m)
 
 	engine.commit()
+
+
+## Generador procedural de pilares perimetrales de respaldo (Motor de Objetos)
+func _generate_fallback_perimeter_pillars(builder: ObjectBuilder, w_m: float, d_m: float) -> void:
+	var half_w := w_m * 0.5
+	var half_d := d_m * 0.5
+	var wall_t_offset := 0.11
+	var p_front_z := -half_d + wall_t_offset
+	var p_back_z := half_d - wall_t_offset
+	var p_left_x := -half_w + wall_t_offset
+	var p_right_x := half_w - wall_t_offset
+
+	# 1. Cuatro esquinas
+	for pos in [Vector3(p_left_x, 0.0, p_front_z), Vector3(p_right_x, 0.0, p_front_z),
+				Vector3(p_left_x, 0.0, p_back_z), Vector3(p_right_x, 0.0, p_back_z)]:
+		MilitaryPillarRecipeScript.build(builder, Transform3D(Basis.IDENTITY, pos), {"height": 3.90, "section_size": 0.30, "wall_height": 3.60})
+
+	# 2. Pilares de remate del portón (abertura 6m)
+	for pos in [Vector3(-3.0, 0.0, p_front_z), Vector3(3.0, 0.0, p_front_z)]:
+		MilitaryPillarRecipeScript.build(builder, Transform3D(Basis.IDENTITY, pos), {"height": 3.90, "section_size": 0.30, "wall_height": 3.60})
+
+	# 3. Intermedios frontales izquierdo
+	var f_left_span := (-3.0) - p_left_x
+	if f_left_span > 3.0:
+		var n := maxi(1, int(round(f_left_span / 4.0)))
+		var step := f_left_span / float(n)
+		for i in range(1, n):
+			var px := p_left_x + i * step
+			MilitaryPillarRecipeScript.build(builder, Transform3D(Basis.IDENTITY, Vector3(px, 0.0, p_front_z)), {"height": 3.90, "section_size": 0.30, "wall_height": 3.60})
+
+	# 4. Intermedios frontales derecho
+	var f_right_span := p_right_x - 3.0
+	if f_right_span > 3.0:
+		var n := maxi(1, int(round(f_right_span / 4.0)))
+		var step := f_right_span / float(n)
+		for i in range(1, n):
+			var px := 3.0 + i * step
+			MilitaryPillarRecipeScript.build(builder, Transform3D(Basis.IDENTITY, Vector3(px, 0.0, p_front_z)), {"height": 3.90, "section_size": 0.30, "wall_height": 3.60})
+
+	# 5. Muro trasero (+Z)
+	var back_span := p_right_x - p_left_x
+	if back_span > 3.0:
+		var n := maxi(1, int(round(back_span / 4.0)))
+		var step := back_span / float(n)
+		for i in range(1, n):
+			var px := p_left_x + i * step
+			MilitaryPillarRecipeScript.build(builder, Transform3D(Basis.IDENTITY, Vector3(px, 0.0, p_back_z)), {"height": 3.90, "section_size": 0.30, "wall_height": 3.60})
+
+	# 6. Muros laterales (+X y -X)
+	var depth_span := p_back_z - p_front_z
+	if depth_span > 3.0:
+		var n := maxi(1, int(round(depth_span / 4.0)))
+		var step := depth_span / float(n)
+		for i in range(1, n):
+			var pz := p_front_z + i * step
+			MilitaryPillarRecipeScript.build(builder, Transform3D(Basis.IDENTITY, Vector3(p_left_x, 0.0, pz)), {"height": 3.90, "section_size": 0.30, "wall_height": 3.60})
+			MilitaryPillarRecipeScript.build(builder, Transform3D(Basis.IDENTITY, Vector3(p_right_x, 0.0, pz)), {"height": 3.90, "section_size": 0.30, "wall_height": 3.60})
 
 
 func _setup_decals(data: Dictionary) -> void:

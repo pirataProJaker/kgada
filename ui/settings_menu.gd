@@ -21,6 +21,7 @@ extends Control
 }
 
 # Graficos
+@onready var chunks_label: Label = $Panel/VBox/Content/GraphicsPanel/ChunksRow/ChunksLabel
 @onready var chunks_spin: SpinBox = $Panel/VBox/Content/GraphicsPanel/ChunksRow/ChunksSpin
 @onready var window_option: OptionButton = $Panel/VBox/Content/GraphicsPanel/WindowRow/WindowOption
 @onready var vsync_check: CheckButton = $Panel/VBox/Content/GraphicsPanel/VsyncRow/VsyncCheck
@@ -87,10 +88,19 @@ func _refresh_controls() -> void:
 
 ## Refresca los controles de graficos con la configuracion actual.
 func _refresh_graphics() -> void:
-	chunks_spin.value = SettingsManager.get_view_distance()
+	var dist := SettingsManager.get_view_distance()
+	chunks_spin.set_value_no_signal(dist)
+	_update_chunks_label(dist)
 	window_option.selected = SettingsManager.graphics.get("window_mode", 0)
 	vsync_check.button_pressed = SettingsManager.graphics.get("vsync", true)
 	shadows_option.selected = SettingsManager.get_shadow_mode()
+
+
+func _update_chunks_label(dist: int) -> void:
+	if chunks_label == null:
+		return
+	var side := dist * 2 + 1
+	chunks_label.text = "Distancia de chunks (%dx%d = %d)" % [side, side, side * side]
 
 
 func _on_key_button_pressed(action: String) -> void:
@@ -100,8 +110,9 @@ func _on_key_button_pressed(action: String) -> void:
 
 
 func _on_chunks_changed(value: float) -> void:
-	SettingsManager.graphics["view_distance_chunks"] = int(value)
-	SettingsManager.save_settings()
+	var dist := int(value)
+	_update_chunks_label(dist)
+	SettingsManager.set_view_distance(dist)
 
 
 func _on_window_changed(index: int) -> void:
@@ -123,6 +134,8 @@ func _on_shadows_changed(index: int) -> void:
 signal back_requested
 
 func _on_back_pressed() -> void:
+	if chunks_spin != null:
+		chunks_spin.apply()
 	if back_requested.get_connections().size() > 0:
 		back_requested.emit()
 	else:
