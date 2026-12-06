@@ -15,6 +15,7 @@ const SPECIES_PATHS := {
 	"vulture": "res://assets/fauna/vulture/vulture_species.res",
 	"crow":    "res://assets/fauna/crow/crow_species.res",
 	"pigeon":  "res://assets/fauna/pigeon/pigeon_species.res",
+	"owl":     "res://assets/fauna/owl/owl_species.res",
 }
 
 const DEFAULT_COUNTS := {
@@ -28,6 +29,7 @@ const DEFAULT_COUNTS := {
 	"vulture": 10,
 	"crow":    14,
 	"pigeon":  22,
+	"owl":     8,
 }
 
 @export var chunk_manager_path: NodePath
@@ -125,6 +127,15 @@ func spawn_around(center_pos: Vector3, world_seed: int, player_node: Node3D = nu
 			var p_air_spot := _pick_ecological_spot(center_pos, 12.0, 95.0, true, false)
 			var p_air_state := FaunaEngine.State.FLY if _rng.randf() < 0.60 else FaunaEngine.State.GLIDE
 			fauna_engine.spawn_instance("pigeon", p_air_spot, _rng.randf_range(0.0, TAU), p_air_state)
+	# 11) Búhos / Lechuzas (bosque y campo abierto: posados + patrullando en vuelo/planeo)
+	if fauna_engine._species_pools.has("owl"):
+		var o_total := int(DEFAULT_COUNTS["owl"])
+		var o_ground := o_total / 2
+		_spawn_herds_for_species("owl", o_ground, 1, center_pos, 24.0, 110.0, false, true)
+		for _oi in range(o_total - o_ground):
+			var o_air_spot := _pick_ecological_spot(center_pos, 22.0, 108.0, false, true)
+			var o_air_state := FaunaEngine.State.GLIDE if _rng.randf() < 0.60 else FaunaEngine.State.FLY
+			fauna_engine.spawn_instance("owl", o_air_spot, _rng.randf_range(0.0, TAU), o_air_state)
 
 	fauna_engine.flush_buffers()
 	_spawned = true
@@ -207,7 +218,7 @@ func _process(delta: float) -> void:
 
 	for sp_id in fauna_engine._species_pools.keys():
 		var pool: FaunaEngine.SpeciesPool = fauna_engine._species_pools[sp_id]
-		var avoid_city: bool = (sp_id == "bear" or sp_id == "boar" or sp_id == "cow" or sp_id == "pig")
+		var avoid_city: bool = (sp_id == "bear" or sp_id == "boar" or sp_id == "cow" or sp_id == "pig" or sp_id == "owl")
 		var prefer_city: bool = (sp_id == "rat")
 		for i in range(pool.count):
 			if pool.state[i] == FaunaEngine.State.DEAD:

@@ -1,17 +1,22 @@
 """
-Reconstrucción fiel (v3) de la Paloma PSX (assets/fauna/pigeon/psx_pigeon.glb + psx_pigeon_albedo.png)
-para el Motor de Fauna VAT (FaunaEngine), calibrada píxel a píxel contra las 5 vistas y el atlas:
+Reconstrucción fiel (v4) de la Paloma PSX (assets/fauna/pigeon/psx_pigeon.glb + psx_pigeon_albedo.png)
+para el Motor de Fauna VAT (FaunaEngine), calibrada píxel a píxel contra las 5 vistas de referencia:
 
-- Silueta rechoncha y bajita fiel a la referencia: panza baja (z ~ 0.078), pecho redondo gris
-  medio-azulado (sin costuras ni rayas falsas), patas cortas rojo-coral (~4.4 cm) con dedos largos.
-- Cabeza limpia gris-azulada con ojos planos 2D expresivos visibles en perfil, 3/4 y frente
-  (parpadeo automático en shader), pico pequeño cerrado con cera blanca triangular en la base
-  y cuello corto grueso iridiscente verde esmeralda -> morado.
-- Proyección UV ortogonal a las 2 barras negras del cuadrante superior derecho del atlas tanto en
-  las alas plegadas como en el lomo dorsal: genera las DOS franjas negras paralelas nítidas en
-  perfil/3/4, el doble chevron en vista trasera/superior, y se conservan al volar/planear.
+- Atlas 64x64 pixel-art PSX dedicado (sin costuras ni sangrado de cuadrantes) cuya paleta exacta
+  se calibra directamente contra la referencia:
+    * Esquina 4x2 (u<0.032, v<0.032): ojo plano 2D negro + párpado gris-azulado para parpadeo GPU.
+    * Isla continua Cabeza -> Cuello verde esmeralda -> Cuello morado -> Pecho gris paloma -> Panza
+      sombreada: 0 rayas falsas, 0 cuadros planos en la nuca, transición orgánica pixelada PSX.
+    * Isla 31x30 de Alas y Lomo: grano moteado gris paloma 2D (píxeles cuadrados 1:1, sin bandas
+      estiradas), DOS barras negras gruesas y nítidas inclinadas exactamente `/` en perfil/3/4 y
+      formando doble arco/chevron en espalda y vista superior, seguidas de puntas primarias oscuras.
+    * Isla pura de Patas rojo-coral (cero píxeles grises cerca) + Cola gris carbón + Cera blanca/pico.
+- Silueta fiel a las 5 vistas (relación largo/alto ~1.66): pecho redondo y orgulloso hacia adelante,
+  lomo en diagonal continua hasta puntas de alas separadas en `<` sobre la cola oscura inclinada,
+  alas plegadas redondeadas hacia adentro en vista trasera (sin falda cuadrada), muslos recogidos
+  y patas cortas (~3.8 cm) rojo-coral con dedos firmes.
 - 9 animaciones en NLA tracks a 24 FPS:
-  idle, walk (con cabeceo de paloma), run, eat, coo, hurt, death, fly y glide.
+  idle, walk (con cabeceo típico de paloma), run, eat, coo, hurt, death, fly y glide.
 """
 
 import math
@@ -21,7 +26,6 @@ import bmesh
 import numpy as np
 from mathutils import Vector, Euler
 
-REF_IMAGE_PATH = r"C:\Users\Eduardo Contreras\.gemini\antigravity\brain\ece418a1-829b-4e5d-b73e-95a37691e52c\.user_uploaded\media_1796355575215_4c58a9ce.jpg"
 PROJECT_DIR = r"C:\Users\Eduardo Contreras\Documents\play-sector-x"
 OUT_DIR = os.path.join(PROJECT_DIR, "assets", "fauna", "pigeon")
 OUT_PNG = os.path.join(OUT_DIR, "psx_pigeon_albedo.png")
@@ -30,62 +34,208 @@ OUT_GLB = os.path.join(OUT_DIR, "psx_pigeon.glb")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 
-def extract_clean_atlas(ref_path: str, out_png: str) -> str:
-    img = bpy.data.images.load(ref_path)
-    w, h = img.size
-    px = np.array(img.pixels[:], dtype=np.float32).reshape((h, w, 4))[::-1]
-
-    # Cuadrado inferior derecho del atlas de la paloma en la lámina de referencia
-    x0, x1 = 739, 1007
-    y0, y1 = 345, 652
-    crop = px[y0:y1, x0:x1, :3]
-    ch, cw, _ = crop.shape
-
+def build_psx_pigeon_atlas(out_png: str) -> str:
+    """
+    Genera el atlas 64x64 pixel-art PSX dedicado de la paloma con la paleta exacta muestreada
+    de la referencia (grano moteado de plumas, AO horneado estilo PSX y cero sangrado entre islas).
+    """
+    rng = np.random.default_rng(20260409)
     size = 64
-    out = np.ones((size, size, 4), dtype=np.float32)
-    for r in range(size):
-        yc = (r + 0.5) * ch / size
-        ry0 = max(0, int(yc - 0.8))
-        ry1 = min(ch, int(yc + 0.9) + 1)
-        for c in range(size):
-            xc = (c + 0.5) * cw / size
-            cx0 = max(0, int(xc - 0.8))
-            cx1 = min(cw, int(xc + 0.9) + 1)
-            out[r, c, :3] = np.median(crop[ry0:ry1, cx0:cx1, :], axis=(0, 1))
+    img = np.zeros((size, size, 4), dtype=np.float32)
+    img[:, :, 3] = 1.0
 
-    # Evitar sangrado negro en bordes exteriores
-    out[0, :, :3] = out[1, :, :3]
-    out[-1, :, :3] = out[-2, :, :3]
-    out[:, 0, :3] = out[:, 1, :3]
-    out[:, -1, :3] = out[:, -2, :3]
+    # Paleta calibrada exactamente contra los swatches de la referencia (sRGB [0..1])
+    HEAD_BASE   = np.array([0.365, 0.358, 0.418], dtype=np.float32)
+    NECK_GREEN  = np.array([0.195, 0.310, 0.298], dtype=np.float32)
+    NECK_PURPLE = np.array([0.315, 0.215, 0.342], dtype=np.float32)
+    CHEST_LIGHT = np.array([0.430, 0.418, 0.468], dtype=np.float32)
+    BELLY_DARK  = np.array([0.265, 0.256, 0.310], dtype=np.float32)
 
-    # Calibrar levemente el tono general para evitar que el gris paloma se queme a blanco bajo luz solar
-    out[:, :, :3] = np.clip(out[:, :, :3] * 0.84, 0.0, 1.0)
-    # Restaurar brillo limpio en la cera blanca del pico (r=8..11, c=0..6)
-    out[8:12, 0:6, :3] = np.clip(out[8:12, 0:6, :3] * 1.25, 0.0, 0.92)
+    WING_LIGHT  = np.array([0.505, 0.482, 0.515], dtype=np.float32)
+    WING_MID    = np.array([0.425, 0.405, 0.442], dtype=np.float32)
+    WING_BAR    = np.array([0.105, 0.100, 0.132], dtype=np.float32)
+    WING_TIP    = np.array([0.165, 0.158, 0.198], dtype=np.float32)
 
-    # Muestrear tono gris-azulado limpio de la cabeza (r=2..5, c=4..10)
-    head_gray = np.median(out[2:6, 4:10, :3], axis=(0, 1))
+    TAIL_BASE   = np.array([0.285, 0.275, 0.325], dtype=np.float32)
+    TAIL_DARK   = np.array([0.138, 0.132, 0.170], dtype=np.float32)
 
-    # Limpiar completamente el ojo pintado original y su halo oscuro en la cabeza (r=4..12, c=6..18)
-    for r in range(4, 13):
-        for c in range(6, 19):
-            pix = out[r, c, :3]
-            if float(pix.mean()) < 0.30:
-                out[r, c, :3] = head_gray
+    CERE_WHITE  = np.array([0.675, 0.650, 0.665], dtype=np.float32)
+    BEAK_DARK   = np.array([0.180, 0.172, 0.210], dtype=np.float32)
 
-    # Esquina superior izquierda 4x2 reservada para los ojos planos 2D + parpadeo en shader:
-    # - c=0..1, r=0..1: negro ojo plano 2D (UV.x < 0.032, UV.y < 0.032)
-    # - c=2..3, r=0..1: gris-azulado de párpado (muestreado en vec2(0.047, 0.015))
-    out[0:2, 0:2, :3] = np.array([0.035, 0.035, 0.045], dtype=np.float32)
-    out[0:2, 2:4, :3] = head_gray
+    LEG_RED     = np.array([0.505, 0.272, 0.288], dtype=np.float32)
+    LEG_DARK    = np.array([0.340, 0.182, 0.198], dtype=np.float32)
+
+    # Fondo base neutro gris medio para evitar halos negros en cualquier borde
+    img[:, :, :3] = HEAD_BASE
+
+    # Ruido PSX de 2 frecuencias (píxel fino + pincelada 2x2 de pluma)
+    n_fine = rng.uniform(-1.0, 1.0, (size, size)).astype(np.float32)
+    n_coarse_small = rng.uniform(-1.0, 1.0, (size // 2, size // 2)).astype(np.float32)
+    n_coarse = np.repeat(np.repeat(n_coarse_small, 2, axis=0), 2, axis=1)
+    mottle = n_fine * 0.55 + n_coarse * 0.45
+
+    def lerp(a, b, t: float):
+        tc = max(0.0, min(1.0, t))
+        return a * (1.0 - tc) + b * tc
+
+    # -----------------------------------------------------------------
+    # 1) ISLA CONTINUA: CABEZA -> CUELLO IRIDISCENTE -> PECHO -> PANZA
+    #    r = 2..31, c = 0..31 (c=16 es línea frontal pecho/garganta; c=0/31 es nuca dorsal)
+    # -----------------------------------------------------------------
+    for r in range(2, 32):
+        for c in range(0, 32):
+            # frontness: 1.0 en el centro frontal/costados (c=8..24), menor en la nuca dorsal (c=0..4, 28..31)
+            dist_front = abs(c - 15.5) / 15.5  # 0 en frente, 1 en nuca trasera
+            frontness = max(0.0, min(1.0, 1.25 - 0.85 * dist_front))
+            jit = float(mottle[r, c])
+
+            if r < 8:
+                # Cabeza gris-azulada con leve brillo en coronilla (r=3..5) y sombra suave en mejilla
+                shade = 1.05 - 0.025 * (r - 3) + 0.07 * jit
+                col = HEAD_BASE * shade
+            elif r < 12:
+                # Collar superior moteado: verde esmeralda iridiscente mezclado orgánicamente
+                # con plumas gris pizarra (sin parecer una franja pintada recta!)
+                feather_edge = 1.15 * float(n_coarse[r, c]) + 0.55 * float(n_fine[r, c])
+                t_in = max(0.0, min(1.0, (r - 7.4 + feather_edge) / 2.2))
+                # Más brillo iridiscente en los costados del cuello, más gris en la nuca trasera
+                side_sheen = 0.72 + 0.36 * math.sin(dist_front * math.pi)
+                dapple = 0.55 + 0.45 * max(0.0, min(1.0, 0.55 + 0.75 * float(mottle[r, c])))
+                g_col = NECK_GREEN * (side_sheen + 0.14 * jit)
+                mix_w = t_in * dapple * (0.28 + 0.68 * frontness)
+                col = lerp(HEAD_BASE * (0.94 + 0.08 * jit), g_col, mix_w)
+            elif r < 17:
+                # Collar inferior / babero: morado ciruela moteado con borde emplumado irregular
+                # que se funde de forma natural con el pecho gris paloma (sin línea recta de suéter!)
+                feather_edge = 1.35 * float(n_coarse[r, c]) + 0.65 * float(n_fine[r, c])
+                purple_end = 13.4 + 2.6 * frontness + feather_edge
+                if r < purple_end:
+                    t_gp = max(0.0, min(1.0, (r - 11.0 + 0.8 * float(n_coarse[r, c])) / 2.4))
+                    dapple = 0.50 + 0.50 * max(0.0, min(1.0, 0.55 + 0.70 * float(mottle[r, c])))
+                    p_col = NECK_PURPLE * (0.92 + 0.16 * jit)
+                    g_col = NECK_GREEN * (0.90 + 0.12 * jit)
+                    base_irid = lerp(g_col, p_col, t_gp)
+                    gray_base = lerp(HEAD_BASE, CHEST_LIGHT, t_gp * 0.65) * (0.94 + 0.08 * jit)
+                    col = lerp(gray_base, base_irid, dapple * (0.25 + 0.70 * frontness))
+                else:
+                    t_ch = max(0.0, min(1.0, (r - purple_end) / 2.2))
+                    col = lerp(NECK_PURPLE * 0.84, CHEST_LIGHT * (0.96 + 0.09 * jit), t_ch)
+            elif r < 25:
+                # Pecho redondo amplio gris paloma con textura moteada de plumas 2D
+                t_v = (r - 17.0) / 8.0
+                col = lerp(CHEST_LIGHT, BELLY_DARK * 1.18, t_v * 0.60)
+                col = col * (0.93 + 0.09 * frontness + 0.09 * jit)
+            else:
+                # Panza inferior y muslos recogidos con AO PSX sombreado
+                t_v = (r - 25.0) / 6.0
+                col = lerp(BELLY_DARK * 1.10, BELLY_DARK * 0.78, t_v)
+                col = col * (0.95 + 0.09 * jit)
+
+            img[r, c, :3] = np.clip(col, 0.0, 1.0)
+
+    # -----------------------------------------------------------------
+    # 2) ISLA DE ALAS Y LOMO (31x30 px): r = 2..31, c = 33..63
+    #    c=33..46: gris paloma moteado claro (hombro/coberteras)
+    #    c=47..50: BARRA NEGRA #1 (4 px gruesa y nítida)
+    #    c=51..53: franja gris claro entre barras (3 px)
+    #    c=54..57: BARRA NEGRA #2 (4 px gruesa y nítida)
+    #    c=58..59: borde gris estrecho (2 px)
+    #    c=60..63: puntas primarias gris carbón oscuro (4 px)
+    #    r=2..31 : eje vertical (r=3 lomo/borde superior claro -> r=30 borde inferior sombreado)
+    # -----------------------------------------------------------------
+    for r in range(2, 32):
+        # Sombreado suave vertical tipo AO PSX + pincelada de plumas en diagonal
+        t_h = (r - 3.0) / 27.0  # 0 arriba (lomo), 1 abajo (borde ventral del ala)
+        for c in range(33, 64):
+            # Pincelada diagonal orgánica de plumas (sin bandas uniformes)
+            feather_stroke = 0.04 * math.sin((c * 0.9 - r * 0.65)) + 0.085 * float(mottle[r, c])
+            # Bordes nítidos y limpios en las 2 barras negras (sin dientes de sierra)
+            cf = float(c)
+
+            # Gris base del ala con ligero degradado de luz superior -> sombra ventral
+            base_gray = lerp(WING_LIGHT, WING_MID * 0.86, max(0.0, min(1.0, t_h * 0.88)))
+            base_gray = base_gray * (1.0 + feather_stroke)
+
+            if cf < 45.0:
+                # Hombro y coberteras gris paloma (ligeramente más oscuro justo en el borde delantero c=33..34)
+                front_ao = 0.92 if c <= 34 else 1.0
+                col = base_gray * front_ao
+            elif cf < 49.0:
+                # BARRA NEGRA #1 (4 px gruesa, carbón profundo con micro-textura PSX)
+                col = WING_BAR * (0.94 + 0.16 * float(mottle[r, c]))
+            elif cf < 52.0:
+                # Franja gris paloma limpia entre las dos barras (3 px)
+                col = base_gray * (0.98 + 0.04 * float(n_fine[r, c]))
+            elif cf < 56.0:
+                # BARRA NEGRA #2 (4 px paralela, gruesa y nítida)
+                col = WING_BAR * (0.94 + 0.16 * float(mottle[r, c]))
+            elif cf < 58.0:
+                # Filo gris claro estrecho antes de las primarias oscuras (2 px)
+                col = base_gray * 0.85
+            else:
+                # Puntas primarias gris carbón oscuro (rematan el ala sobre la cola)
+                t_tip = max(0.0, min(1.0, (cf - 58.0) / 5.0))
+                col = lerp(WING_TIP * 1.10, WING_BAR * 1.06, t_tip) * (0.96 + 0.12 * float(mottle[r, c]))
+
+            img[r, c, :3] = np.clip(col, 0.0, 1.0)
+
+    # -----------------------------------------------------------------
+    # 3) ISLA DE COLA OSCURA (r = 34..62, c = 1..29)
+    #    Plumas rectrices con rayado longitudinal sutil y banda terminal carbón
+    # -----------------------------------------------------------------
+    for r in range(33, 64):
+        t_len = max(0.0, min(1.0, (r - 34.0) / 27.0))  # 0 base de cola -> 1 punta oscura
+        for c in range(0, 31):
+            shaft = 0.045 * math.sin(c * 1.65) + 0.075 * float(mottle[r, c])
+            if t_len < 0.58:
+                col = lerp(TAIL_BASE, TAIL_DARK * 1.15, t_len / 0.58)
+            else:
+                col = lerp(TAIL_DARK * 1.05, TAIL_DARK * 0.82, (t_len - 0.58) / 0.42)
+            img[r, c, :3] = np.clip(col * (1.0 + shaft), 0.0, 1.0)
+
+    # -----------------------------------------------------------------
+    # 4) ISLA DE CERA BLANCA Y PICO OSCURO (r = 33..48, c = 33..48)
+    # -----------------------------------------------------------------
+    for r in range(33, 49):
+        for c in range(32, 49):
+            jit = float(mottle[r, c])
+            if r <= 40:
+                # Cera blanca carnosa suave con sombreado muy sutil en el borde inferior
+                shade = 1.02 - 0.03 * max(0, r - 37) + 0.05 * jit
+                col = CERE_WHITE * shade
+            else:
+                # Pico gris carbón oscuro (más oscuro hacia la punta)
+                t_tip = (r - 41.0) / 7.0
+                col = lerp(BEAK_DARK * 1.18, BEAK_DARK * 0.72, t_tip) * (1.0 + 0.08 * jit)
+            img[r, c, :3] = np.clip(col, 0.0, 1.0)
+
+    # -----------------------------------------------------------------
+    # 5) ISLA PURA DE PATAS Y DEDOS ROJO-CORAL (r = 49..63, c = 32..63)
+    #    100% libre de píxeles grises; escamas horizontales sutiles + luz/sombra coral
+    # -----------------------------------------------------------------
+    for r in range(49, 64):
+        for c in range(32, 64):
+            t_side = abs(c - 47.5) / 15.5  # 0 centro iluminado -> 1 bordes sombreados
+            scale_band = 0.055 * math.sin(r * 2.4) + 0.07 * float(mottle[r, c])
+            col = lerp(LEG_RED, LEG_DARK, t_side * 0.68) * (1.0 + scale_band)
+            img[r, c, :3] = np.clip(col, 0.0, 1.0)
+
+    # -----------------------------------------------------------------
+    # 6) ESQUINA SUPERIOR IZQUIERDA 4x2 RESERVADA PARA OJOS 2D + PARPADEO GPU
+    #    - c=0..1, r=0..1: negro ojo plano 2D (UV.x < 0.032, UV.y < 0.032)
+    #    - c=2..3, r=0..1: gris-azulado de párpado (muestreado en vec2(0.047, 0.015))
+    # -----------------------------------------------------------------
+    img[0:2, 0:2, :3] = np.array([0.030, 0.030, 0.040], dtype=np.float32)
+    img[0:2, 2:4, :3] = HEAD_BASE
+    img[0:2, 4:32, :3] = HEAD_BASE
+    img[0:2, 32:64, :3] = WING_LIGHT
 
     out_img = bpy.data.images.new("psx_pigeon_albedo", width=size, height=size, alpha=True)
-    out_img.pixels = out[::-1].flatten().tolist()
+    out_img.pixels = img[::-1].flatten().tolist()
     out_img.filepath_raw = out_png
     out_img.file_format = 'PNG'
     out_img.save()
-    print(f"[pigeon] Atlas 64x64 v3 guardado en {out_png} (head_gray={head_gray.round(3).tolist()})")
+    print(f"[pigeon] Atlas 64x64 PSX v4 guardado en {out_png}")
     return out_png
 
 
@@ -95,7 +245,7 @@ def uv_tb(u: float, v_top: float, allow_eye_corner: bool = False) -> tuple[float
         v_c = max(0.002, min(0.992, v_top))
     else:
         u_c = max(0.008, min(0.992, u))
-        v_c = max(0.036, min(0.992, v_top))
+        v_c = max(0.038, min(0.992, v_top))
     return (u_c, 1.0 - v_c)
 
 
@@ -137,135 +287,124 @@ def build_pigeon_mesh(tex_img) -> bpy.types.Object:
             loop[uv_layer].uv = uv
         return f
 
-    # Regiones UV limpias y sin contaminación de otros cuadrantes
-    REG_HEAD     = (0.08, 0.34, 0.05, 0.16)   # Cabeza gris-azulada limpia
-    REG_NECK     = (0.14, 0.42, 0.17, 0.41)   # Cuello iridiscente: verde arriba -> morado abajo
-    REG_CERE     = (0.01, 0.09, 0.12, 0.17)   # Cera blanca triangular en la base del pico
-    REG_BEAK_TIP = (0.01, 0.09, 0.19, 0.25)   # Punta gris oscura del pico
-    REG_BELLY    = (0.25, 0.42, 0.76, 0.89)   # Pecho y panza gris paloma sombreado (0 píxeles rojos!)
-    REG_TAIL     = (0.76, 0.96, 0.56, 0.70)   # Cola gris oscura con banda terminal
-    REG_LEG      = (0.85, 0.91, 0.76, 0.96)   # Patas y dedos rojo-coral
+    # Regiones UV exactas de nuestro atlas dedicado 64x64 (con margen de seguridad de 1 px)
+    REG_BODY_CONTINUOUS = (0.015, 0.485, 0.045, 0.485)  # r=3..31, c=1..31 (cabeza->verde->morado->pecho->panza)
+    REG_TAIL            = (0.030, 0.440, 0.545, 0.960)  # r=35..61, c=2..28
+    REG_CERE            = (0.530, 0.735, 0.530, 0.625)  # r=34..40, c=34..47
+    REG_BEAK_TIP        = (0.530, 0.735, 0.655, 0.750)  # r=42..48, c=34..47
+    REG_LEG             = (0.540, 0.950, 0.790, 0.965)  # r=50..62, c=34..61
 
-    # Proyección UV calibrada exactamente perpendicular a las DOS barras negras del cuadrante
-    # superior derecho del atlas (u: 0.54..0.97, vt: 0.08..0.45):
-    # - Barra 1 cruza en t_bar ~ 0.48 (mitad del ala/espalda)
-    # - Banda gris claro en medio en t_bar ~ 0.64
-    # - Barra 2 cruza en t_bar ~ 0.80 (tercio trasero)
-    # - Punta oscura en t_bar ~ 0.96
-    # El término de z inclina las barras ligeramente hacia atrás-abajo (\ en perfil) y
-    # forma el doble chevron en V en vista trasera y superior.
-    def wing_bar_uv(y_bl: float, z_bl: float) -> tuple[float, float]:
-        t_bar = (0.052 - y_bl - 0.24 * (z_bl - 0.145)) / 0.245
-        t_bar = max(0.0, min(1.0, t_bar))
-        # Pequeño desplazamiento ortogonal para muestrear textura orgánica sin estirar 1 píxel
-        t_orth = max(-1.0, min(1.0, (z_bl - 0.155) / 0.075))
-        u = 0.54 + t_bar * 0.43 + t_orth * 0.035
-        vt = 0.08 + t_bar * 0.37 - t_orth * 0.020
+    # Proyección UV 2D cuadrada (1:1 texel density) sobre la isla de Alas & Lomo (c=33..63, r=2..31):
+    # - u (0.525..0.985) avanza a lo largo del ala/lomo con pendiente `/` exacta de la referencia:
+    #   s = (0.056 - y_bl - 0.50 * (z_bl - 0.148)) / 0.285
+    #   -> Hombro gris paloma (s=0.00..0.44), Barra negra #1 (0.45..0.58), Gris medio (0.58..0.68),
+    #      Barra negra #2 (0.68..0.81), Borde claro (0.81..0.87), Punta primaria oscura (0.87..1.00).
+    # - vt (0.055..0.475) usa TODO el rango vertical de 27 píxeles (sin aplastar ni estirar!)
+    def wing_uv(y_bl: float, z_bl: float, v_norm: float) -> tuple[float, float]:
+        s = (0.068 - y_bl - 0.48 * (z_bl - 0.148)) / 0.278
+        s = max(0.0, min(1.0, s))
+        u = 0.525 + s * 0.460
+        vt = 0.055 + max(0.0, min(1.0, v_norm)) * 0.415
         return uv_tb(u, vt)
 
     # ---------------------------------------------------------------------
-    # A. CUERPO RECHONCHO Y BAJITO + CUELLO GRUESO + CABEZA REDONDEADA (h ~ 0.275m)
+    # A. CUERPO RECHONCHO Y ORGULLOSO + CUELLO SUAVE + CABEZA COMPACTA
+    #    Relación largo/alto ~1.66 (beak y=+0.184 .. tail y=-0.268, crown z=0.272)
     # ---------------------------------------------------------------------
+    # Flancos medios ligeramente recogidos bajo las alas plegadas para 0 clipping lateral,
+    # cuello corto, grueso y cónico integrado al pecho redondo (sin tubo vertical raro!).
     body_stations = [
-        # y_bl,   z_top, z_up,  z_mid, z_low, z_bot, w_up,  w_mid, w_low, mode, weights
-        (-0.148,  0.142, 0.136, 0.118, 0.102, 0.094, 0.022, 0.035, 0.024, "back", {"Hips": 0.65, "Tail": 0.35}),
-        (-0.084,  0.178, 0.168, 0.134, 0.098, 0.084, 0.046, 0.066, 0.048, "back", {"Hips": 0.75, "Spine": 0.25}),
-        (-0.015,  0.204, 0.192, 0.144, 0.094, 0.076, 0.055, 0.076, 0.056, "back", {"Spine": 0.55, "Chest": 0.45}),
-        ( 0.048,  0.218, 0.206, 0.156, 0.106, 0.090, 0.050, 0.072, 0.052, "chest", {"Chest": 0.80, "Spine": 0.20}),
-        ( 0.084,  0.232, 0.222, 0.184, 0.144, 0.128, 0.038, 0.050, 0.038, "neck_lo", {"Chest": 0.45, "Neck": 0.55}),
-        ( 0.098,  0.264, 0.256, 0.228, 0.198, 0.188, 0.030, 0.038, 0.030, "neck_hi", {"Neck": 0.65, "Head": 0.35}),
-        ( 0.112,  0.278, 0.270, 0.246, 0.220, 0.212, 0.025, 0.034, 0.026, "head", {"Head": 1.0}),
-        ( 0.136,  0.260, 0.254, 0.240, 0.224, 0.218, 0.017, 0.024, 0.018, "head", {"Head": 1.0}),
+        # (y_top, y_bot, z_top, z_up,  z_mid, z_low, z_bot, w_up,  w_mid, w_low, v_body, is_dorsal_bar, weights)
+        (-0.162, -0.156, 0.130, 0.124, 0.108, 0.094, 0.088, 0.018, 0.028, 0.020, 0.96, True,  {"Hips": 0.65, "Tail": 0.35}),
+        (-0.102, -0.095, 0.162, 0.154, 0.124, 0.094, 0.084, 0.036, 0.048, 0.038, 0.92, True,  {"Hips": 0.72, "Spine": 0.28}),
+        (-0.032, -0.024, 0.188, 0.178, 0.136, 0.092, 0.078, 0.042, 0.058, 0.044, 0.86, True,  {"Spine": 0.55, "Chest": 0.45}),
+        ( 0.036,  0.050, 0.205, 0.195, 0.148, 0.100, 0.084, 0.042, 0.059, 0.046, 0.76, True,  {"Chest": 0.82, "Spine": 0.18}),
+        ( 0.074,  0.108, 0.214, 0.204, 0.164, 0.126, 0.112, 0.040, 0.056, 0.044, 0.62, False, {"Chest": 0.65, "Neck": 0.35}),
+        ( 0.092,  0.116, 0.228, 0.220, 0.192, 0.168, 0.158, 0.035, 0.046, 0.038, 0.42, False, {"Neck": 0.75, "Chest": 0.25}),
+        ( 0.104,  0.120, 0.244, 0.236, 0.214, 0.196, 0.188, 0.029, 0.037, 0.030, 0.26, False, {"Neck": 0.45, "Head": 0.55}),
+        ( 0.118,  0.124, 0.258, 0.250, 0.232, 0.212, 0.204, 0.023, 0.032, 0.024, 0.11, False, {"Head": 1.0}),
+        ( 0.142,  0.138, 0.242, 0.237, 0.226, 0.213, 0.208, 0.015, 0.022, 0.016, 0.05, False, {"Head": 1.0}),
     ]
+
+    # Coordenada horizontal dentro de REG_BODY_CONTINUOUS para cada uno de los 8 vértices del anillo:
+    # k=4 (pecho/garganta frontal) cae en un=0.50 (centro), costados en 0.25/0.75, lomo/nuca en 0.05/0.95.
+    ring_un_left  = [0.04, 0.18, 0.30, 0.42, 0.50, 0.58, 0.70, 0.82]
+    ring_un_right = [0.96, 0.18, 0.30, 0.42, 0.50, 0.58, 0.70, 0.82]
 
     rings = []
     ring_coords = []
-    for (y_bl, zt, zu, zm, zl, zb, wu, wm, wl, _mode, wts) in body_stations:
+    for (yt, yb, zt, zu, zm, zl, zb, wu, wm, wl, _vb, _bar, wts) in body_stations:
+        y_u = yt * 0.85 + yb * 0.15
+        y_m = yt * 0.45 + yb * 0.55
+        y_l = yt * 0.12 + yb * 0.88
         coords = [
-            ( 0.0, y_bl, zt), # 0 top
-            (-wu,  y_bl, zu), # 1 up L
-            (-wm,  y_bl, zm), # 2 mid L
-            (-wl,  y_bl, zl), # 3 low L
-            ( 0.0, y_bl, zb), # 4 bottom
-            ( wl,  y_bl, zl), # 5 low R
-            ( wm,  y_bl, zm), # 6 mid R
-            ( wu,  y_bl, zu), # 7 up R
+            ( 0.0, yt,  zt), # 0 top / dorsal
+            (-wu,  y_u, zu), # 1 up L
+            (-wm,  y_m, zm), # 2 mid L
+            (-wl,  y_l, zl), # 3 low L
+            ( 0.0, yb,  zb), # 4 bottom / front chest
+            ( wl,  y_l, zl), # 5 low R
+            ( wm,  y_m, zm), # 6 mid R
+            ( wu,  y_u, zu), # 7 up R
         ]
         rings.append([add_v(c, wts) for c in coords])
         ring_coords.append(coords)
 
-    seg_vn = [0.10, 0.24, 0.48, 0.74, 0.90, 0.74, 0.48, 0.24]
     for r in range(len(rings) - 1):
         r0, r1 = rings[r], rings[r + 1]
         c0, c1 = ring_coords[r], ring_coords[r + 1]
-        m0 = body_stations[r][9]
-        m1 = body_stations[r + 1][9]
+        vb0 = body_stations[r][10]
+        vb1 = body_stations[r + 1][10]
+        bar0 = body_stations[r][11]
+        bar1 = body_stations[r + 1][11]
+
         for k in range(8):
             kn = (k + 1) % 8
-            if m0 == "neck_lo" and m1 == "neck_hi":
-                # Cuello iridiscente (100% dentro de REG_NECK -> cero bandas falsas!)
-                # Morado en la base (vn=0.92), verde esmeralda arriba (vn=0.14)
+            # Lomo dorsal (r=0..2, caras superiores k=0,1,6,7): usa la misma isla wing_uv
+            # que las alas plegadas para que las DOS barras negras crucen espalda y alas sin cortes!
+            if bar0 and bar1 and k in (0, 1, 6, 7):
+                # v_norm mapea del centro de la espalda (0.04) hacia los flancos altos (0.38)
+                v_map = [0.04, 0.22, 0.44, 0.70, 0.90, 0.70, 0.44, 0.22]
                 uvs = [
-                    uv_rect_lerp(0.18 + 0.09 * k, 0.92, *REG_NECK),
-                    uv_rect_lerp(0.18 + 0.09 * k, 0.14, *REG_NECK),
-                    uv_rect_lerp(0.18 + 0.09 * kn, 0.14, *REG_NECK),
-                    uv_rect_lerp(0.18 + 0.09 * kn, 0.92, *REG_NECK),
-                ]
-            elif m0 == "chest" and m1 == "neck_lo":
-                # Pecho frontal limpio gris paloma (sin saltar entre cuadrantes!)
-                # Solo la parte alta/dorsal (k=0,7) entra suave en el tono morado del cuello
-                if k in (0, 7):
-                    uvs = [
-                        uv_rect_lerp(0.30, 0.95, *REG_NECK),
-                        uv_rect_lerp(0.30, 0.76, *REG_NECK),
-                        uv_rect_lerp(0.45, 0.76, *REG_NECK),
-                        uv_rect_lerp(0.45, 0.95, *REG_NECK),
-                    ]
-                else:
-                    uvs = [
-                        uv_rect_lerp(0.30, seg_vn[k], *REG_BELLY),
-                        uv_rect_lerp(0.12, seg_vn[k], *REG_BELLY),
-                        uv_rect_lerp(0.12, seg_vn[kn], *REG_BELLY),
-                        uv_rect_lerp(0.30, seg_vn[kn], *REG_BELLY),
-                    ]
-            elif m1 == "head":
-                un0 = 0.85 if r == 5 else 0.45
-                un1 = 0.45 if r == 5 else 0.12
-                uvs = [
-                    uv_rect_lerp(un0, seg_vn[k], *REG_HEAD),
-                    uv_rect_lerp(un1, seg_vn[k], *REG_HEAD),
-                    uv_rect_lerp(un1, seg_vn[kn], *REG_HEAD),
-                    uv_rect_lerp(un0, seg_vn[kn], *REG_HEAD),
-                ]
-            elif r <= 2 and k in (0, 1, 6, 7):
-                # Lomo y flancos altos con proyección wing_bar_uv -> doble chevron negro continuo con las alas
-                uvs = [
-                    wing_bar_uv(c0[k][1], c0[k][2]),
-                    wing_bar_uv(c1[k][1], c1[k][2]),
-                    wing_bar_uv(c1[kn][1], c1[kn][2]),
-                    wing_bar_uv(c0[kn][1], c0[kn][2]),
+                    wing_uv(c0[k][1],  c0[k][2],  v_map[k]),
+                    wing_uv(c1[k][1],  c1[k][2],  v_map[k]),
+                    wing_uv(c1[kn][1], c1[kn][2], v_map[kn]),
+                    wing_uv(c0[kn][1], c0[kn][2], v_map[kn]),
                 ]
             else:
-                # Pecho y panza gris paloma sombreado limpio
-                un0 = 0.88 - 0.22 * r
-                un1 = 0.88 - 0.22 * (r + 1)
+                # Todo el resto del cuerpo (cabeza -> verde -> morado -> pecho -> panza)
+                # vive 100% dentro de la isla continua REG_BODY_CONTINUOUS -> CERO costuras ni rayas falsas!
+                un_a = ring_un_left[k] if k != 7 else ring_un_right[7]
+                un_b = ring_un_right[0] if (k == 7 and kn == 0) else ring_un_left[kn]
+                # En el pecho/panza bajo (r <= 3), el vértice inferior (k=4) es ligeramente más bajo en la panza
+                # que los costados para conservar el sombreado AO ventral natural.
+                v_off_k  = 0.05 * (1.0 - abs(k - 4) / 4.0) if r <= 3 else 0.0
+                v_off_kn = 0.05 * (1.0 - abs(kn - 4) / 4.0) if r <= 3 else 0.0
                 uvs = [
-                    uv_rect_lerp(un0, seg_vn[k], *REG_BELLY),
-                    uv_rect_lerp(un1, seg_vn[k], *REG_BELLY),
-                    uv_rect_lerp(un1, seg_vn[kn], *REG_BELLY),
-                    uv_rect_lerp(un0, seg_vn[kn], *REG_BELLY),
+                    uv_rect_lerp(un_a, min(1.0, vb0 + v_off_k),  *REG_BODY_CONTINUOUS),
+                    uv_rect_lerp(un_a, min(1.0, vb1 + v_off_k),  *REG_BODY_CONTINUOUS),
+                    uv_rect_lerp(un_b, min(1.0, vb1 + v_off_kn), *REG_BODY_CONTINUOUS),
+                    uv_rect_lerp(un_b, min(1.0, vb0 + v_off_kn), *REG_BODY_CONTINUOUS),
                 ]
             add_f([r0[k], r1[k], r1[kn], r0[kn]], uvs, smooth=True)
 
-    # Cierre frontal suave de la frente/cara detrás del pico
-    face_c = add_v((0.0, 0.146, 0.240), {"Head": 1.0})
+    # Cierre frontal limpio de la cara detrás del pico
+    face_c = add_v((0.0, 0.148, 0.226), {"Head": 1.0})
     r_front = rings[-1]
     for k in range(8):
         kn = (k + 1) % 8
-        add_f([face_c, r_front[kn], r_front[k]], [uv_rect_lerp(0.25, 0.45, *REG_HEAD)] * 3, smooth=True)
+        add_f(
+            [face_c, r_front[kn], r_front[k]],
+            [
+                uv_rect_lerp(0.50, 0.04, *REG_BODY_CONTINUOUS),
+                uv_rect_lerp(0.42, 0.08, *REG_BODY_CONTINUOUS),
+                uv_rect_lerp(0.58, 0.08, *REG_BODY_CONTINUOUS),
+            ],
+            smooth=True,
+        )
 
     # ---------------------------------------------------------------------
-    # B. PICO PEQUEÑO CERRADO CON CERA BLANCA TRIANGULAR
+    # B. PICO CERRADO CON CERA BLANCA CARNOSA BIEN VISIBLE + OJOS PLANOS 2D
     # ---------------------------------------------------------------------
     cere_uv = [
         uv_rect_lerp(0.15, 0.15, *REG_CERE),
@@ -279,43 +418,54 @@ def build_pigeon_mesh(tex_img) -> bpy.types.Object:
         uv_rect_lerp(0.85, 0.85, *REG_BEAK_TIP),
         uv_rect_lerp(0.15, 0.85, *REG_BEAK_TIP),
     ]
-    bk0_t = add_v(( 0.000, 0.128, 0.254), {"Head": 1.0})
-    bk0_l = add_v((-0.012, 0.128, 0.238), {"Head": 1.0})
-    bk0_b = add_v(( 0.000, 0.128, 0.232), {"Head": 1.0})
-    bk0_r = add_v(( 0.012, 0.128, 0.238), {"Head": 1.0})
+    # Base del pico con cera blanca abultada (claramente legible en frente, 3/4 y perfil)
+    bk0_t = add_v(( 0.000, 0.137, 0.240), {"Head": 1.0})
+    bk0_l = add_v((-0.0120, 0.137, 0.224), {"Head": 1.0})
+    bk0_b = add_v(( 0.000, 0.137, 0.217), {"Head": 1.0})
+    bk0_r = add_v(( 0.0120, 0.137, 0.224), {"Head": 1.0})
 
-    bk1_t = add_v(( 0.000, 0.148, 0.246), {"Head": 1.0})
-    bk1_l = add_v((-0.008, 0.148, 0.235), {"Head": 1.0})
-    bk1_b = add_v(( 0.000, 0.148, 0.231), {"Head": 1.0})
-    bk1_r = add_v(( 0.008, 0.148, 0.235), {"Head": 1.0})
+    # Cresta delantera redondeada de la cera blanca + caída frontal hacia el pico oscuro
+    bk1_t = add_v(( 0.000, 0.155, 0.236), {"Head": 1.0})
+    bk1_l = add_v((-0.0100, 0.155, 0.224), {"Head": 1.0})
+    bk1_b = add_v(( 0.000, 0.155, 0.217), {"Head": 1.0})
+    bk1_r = add_v(( 0.0100, 0.155, 0.224), {"Head": 1.0})
 
-    bk_tip = add_v((0.000, 0.172, 0.226), {"Head": 1.0})
+    bk2_t = add_v(( 0.000, 0.161, 0.228), {"Head": 1.0})
+    bk2_l = add_v((-0.0080, 0.161, 0.221), {"Head": 1.0})
+    bk2_b = add_v(( 0.000, 0.161, 0.216), {"Head": 1.0})
+    bk2_r = add_v(( 0.0080, 0.161, 0.221), {"Head": 1.0})
+
+    bk_tip = add_v((0.000, 0.180, 0.213), {"Head": 1.0})
 
     bk_r0 = [bk0_t, bk0_l, bk0_b, bk0_r]
     bk_r1 = [bk1_t, bk1_l, bk1_b, bk1_r]
+    bk_r2 = [bk2_t, bk2_l, bk2_b, bk2_r]
     for s in range(4):
         sn = (s + 1) % 4
         uv_base = cere_uv if s in (0, 3) else tip_uv
-        add_f([bk_r0[s], bk_r1[s], bk_r1[sn], bk_r0[sn]], uv_base, smooth=True)
-        add_f([bk_r1[s], bk_tip, bk_r1[sn]], tip_uv[:3], smooth=True)
+        add_f([bk_r0[s], bk_r1[s], bk_r1[sn], bk_r0[sn]], uv_base, smooth=False)
+        # Bisel frontal de la cera blanca -> se lee perfecto desde Front View!
+        add_f([bk_r1[s], bk_r2[s], bk_r2[sn], bk_r1[sn]], uv_base, smooth=False)
+        add_f([bk_r2[s], bk_tip, bk_r2[sn]], tip_uv[:3], smooth=False)
 
-    jw_l   = add_v((-0.009, 0.128, 0.235), {"Jaw": 1.0})
-    jw_r   = add_v(( 0.009, 0.128, 0.235), {"Jaw": 1.0})
-    jw_b   = add_v(( 0.000, 0.128, 0.225), {"Jaw": 1.0})
-    jw_tip = add_v(( 0.000, 0.166, 0.227), {"Jaw": 1.0})
-    add_f([jw_l, jw_b, jw_tip], tip_uv[:3], smooth=True)
-    add_f([jw_b, jw_r, jw_tip], tip_uv[:3], smooth=True)
+    # Mandíbula inferior (Jaw) cerrada al ras para animaciones de arrullo y picoteo
+    jw_l   = add_v((-0.0085, 0.138, 0.220), {"Jaw": 1.0})
+    jw_r   = add_v(( 0.0085, 0.138, 0.220), {"Jaw": 1.0})
+    jw_b   = add_v(( 0.000,  0.138, 0.211), {"Jaw": 1.0})
+    jw_tip = add_v(( 0.000,  0.174, 0.213), {"Jaw": 1.0})
+    add_f([jw_l, jw_b, jw_tip], tip_uv[:3], smooth=False)
+    add_f([jw_b, jw_r, jw_tip], tip_uv[:3], smooth=False)
     add_f([jw_r, jw_l, jw_tip], tip_uv[:3], smooth=False)
 
-    # Ojos planos 2D grandes y bien visibles en perfil, 3/4 y vista frontal
+    # Ojos planos 2D cuadrados nítidos (1:1) y bien visibles en perfil, 3/4 y vista frontal
     for sx in (-1.0, 1.0):
-        cx = sx * 0.0315
-        cy = 0.118
-        cz = 0.252
-        hw = 0.0070
-        hh = 0.0070
-        tx = sx * 0.42
-        ty = -0.91
+        cx = sx * 0.0306
+        cy = 0.125
+        cz = 0.236
+        hw = 0.0068
+        hh = 0.0072
+        tx = sx * 0.44
+        ty = -0.90
         p_tl = add_v((cx - tx * hw, cy - ty * hw, cz + hh), {"Head": 1.0})
         p_tr = add_v((cx + tx * hw, cy + ty * hw, cz + hh), {"Head": 1.0})
         p_br = add_v((cx + tx * hw, cy + ty * hw, cz - hh), {"Head": 1.0})
@@ -332,87 +482,96 @@ def build_pigeon_mesh(tex_img) -> bpy.types.Object:
             add_f([p_tl, p_tr, p_br, p_bl], eye_uvs, smooth=False)
 
     # ---------------------------------------------------------------------
-    # C. COLA COMPACTA GRIS OSCURA (se asoma bajo las puntas de las alas)
+    # C. COLA ESTILIZADA GRIS OSCURA (desciende en `<` bajo las puntas de las alas)
     # ---------------------------------------------------------------------
     tail_mid = [
-        add_v(( 0.000, -0.194, 0.114), {"Tail": 1.0}),
-        add_v((-0.018, -0.194, 0.112), {"Tail": 1.0}),
-        add_v((-0.028, -0.192, 0.102), {"Tail": 1.0}),
-        add_v((-0.018, -0.190, 0.094), {"Tail": 1.0}),
-        add_v(( 0.000, -0.190, 0.092), {"Tail": 1.0}),
-        add_v(( 0.018, -0.190, 0.094), {"Tail": 1.0}),
-        add_v(( 0.028, -0.192, 0.102), {"Tail": 1.0}),
-        add_v(( 0.018, -0.194, 0.112), {"Tail": 1.0}),
+        add_v(( 0.000, -0.214, 0.106), {"Tail": 1.0}),
+        add_v((-0.017, -0.214, 0.104), {"Tail": 1.0}),
+        add_v((-0.027, -0.212, 0.095), {"Tail": 1.0}),
+        add_v((-0.017, -0.210, 0.088), {"Tail": 1.0}),
+        add_v(( 0.000, -0.210, 0.086), {"Tail": 1.0}),
+        add_v(( 0.017, -0.210, 0.088), {"Tail": 1.0}),
+        add_v(( 0.027, -0.212, 0.095), {"Tail": 1.0}),
+        add_v(( 0.017, -0.214, 0.104), {"Tail": 1.0}),
     ]
     tail_tip = [
-        add_v(( 0.000, -0.244, 0.092), {"Tail": 1.0}),
-        add_v((-0.020, -0.238, 0.092), {"Tail": 1.0}),
-        add_v((-0.032, -0.230, 0.086), {"Tail": 1.0}),
-        add_v((-0.018, -0.236, 0.080), {"Tail": 1.0}),
-        add_v(( 0.000, -0.242, 0.080), {"Tail": 1.0}),
-        add_v(( 0.018, -0.236, 0.080), {"Tail": 1.0}),
-        add_v(( 0.032, -0.230, 0.086), {"Tail": 1.0}),
-        add_v(( 0.020, -0.238, 0.092), {"Tail": 1.0}),
+        add_v(( 0.000, -0.268, 0.082), {"Tail": 1.0}),
+        add_v((-0.018, -0.262, 0.081), {"Tail": 1.0}),
+        add_v((-0.028, -0.254, 0.076), {"Tail": 1.0}),
+        add_v((-0.017, -0.258, 0.072), {"Tail": 1.0}),
+        add_v(( 0.000, -0.264, 0.072), {"Tail": 1.0}),
+        add_v(( 0.017, -0.258, 0.072), {"Tail": 1.0}),
+        add_v(( 0.028, -0.254, 0.076), {"Tail": 1.0}),
+        add_v(( 0.018, -0.262, 0.081), {"Tail": 1.0}),
     ]
     r0_b = rings[0]
     for k in range(8):
         kn = (k + 1) % 8
+        un0 = 0.08 + 0.11 * k
+        un1 = 0.08 + 0.11 * kn
         add_f(
             [tail_mid[k], r0_b[k], r0_b[kn], tail_mid[kn]],
             [
-                uv_rect_lerp(0.15 + 0.08 * k, 0.45, *REG_TAIL),
-                uv_rect_lerp(0.15 + 0.08 * k, 0.12, *REG_TAIL),
-                uv_rect_lerp(0.15 + 0.08 * kn, 0.12, *REG_TAIL),
-                uv_rect_lerp(0.15 + 0.08 * kn, 0.45, *REG_TAIL),
+                uv_rect_lerp(un0, 0.48, *REG_TAIL),
+                uv_rect_lerp(un0, 0.06, *REG_TAIL),
+                uv_rect_lerp(un1, 0.06, *REG_TAIL),
+                uv_rect_lerp(un1, 0.48, *REG_TAIL),
             ],
             smooth=True,
         )
         add_f(
             [tail_tip[k], tail_mid[k], tail_mid[kn], tail_tip[kn]],
             [
-                uv_rect_lerp(0.15 + 0.08 * k, 0.92, *REG_TAIL),
-                uv_rect_lerp(0.15 + 0.08 * k, 0.45, *REG_TAIL),
-                uv_rect_lerp(0.15 + 0.08 * kn, 0.45, *REG_TAIL),
-                uv_rect_lerp(0.15 + 0.08 * kn, 0.92, *REG_TAIL),
+                uv_rect_lerp(un0, 0.96, *REG_TAIL),
+                uv_rect_lerp(un0, 0.48, *REG_TAIL),
+                uv_rect_lerp(un1, 0.48, *REG_TAIL),
+                uv_rect_lerp(un1, 0.96, *REG_TAIL),
             ],
             smooth=True,
         )
-    tail_end_c = add_v((0.0, -0.242, 0.086), {"Tail": 1.0})
+    tail_end_c = add_v((0.0, -0.266, 0.077), {"Tail": 1.0})
     for k in range(8):
         kn = (k + 1) % 8
-        add_f([tail_end_c, tail_tip[k], tail_tip[kn]], [uv_rect_lerp(0.5, 0.95, *REG_TAIL)] * 3, smooth=False)
+        add_f([tail_end_c, tail_tip[k], tail_tip[kn]], [uv_rect_lerp(0.50, 0.96, *REG_TAIL)] * 3, smooth=False)
 
     # ---------------------------------------------------------------------
-    # D. ALAS PLEGADAS SUAVES EN FORMA DE GOTA + DOBLE BARRA NEGRA NÍTIDA
+    # D. ALAS PLEGADAS AERODINÁMICAS EN GOTA REDONDEADA + DOBLE BARRA NEGRA `/`
+    #    El borde inferior se mete hacia adentro (x_out_lo < x_out_mid) para eliminar
+    #    la falda cuadrada en Back View y abrazar suavemente la silueta de huevo de la referencia.
     # ---------------------------------------------------------------------
     for sx, w_bone in [(-1.0, "Wing.L"), (1.0, "Wing.R")]:
         w_sh = {w_bone: 0.72, "Chest": 0.28}
         w_fl = {w_bone: 1.0}
 
-        # 6 estaciones a lo largo del ala para que la doble barra negra no se deforme por baja subdivisión
-        # y el contorno trasero se pegue en gota suave al cuerpo (sin esquinas cuadradas en Back View!)
         w_spec = [
-            # (y_off, x_in,  x_out, z_top, z_out_hi, z_out_lo, z_in_lo, wts)
-            ( 0.050, 0.044, 0.072, 0.208, 0.184,    0.130,    0.126,   w_sh),
-            (-0.005, 0.050, 0.084, 0.198, 0.168,    0.104,    0.114,   w_fl),
-            (-0.058, 0.044, 0.078, 0.182, 0.154,    0.098,    0.110,   w_fl),
-            (-0.108, 0.034, 0.064, 0.162, 0.140,    0.102,    0.112,   w_fl),
-            (-0.156, 0.022, 0.044, 0.144, 0.132,    0.110,    0.118,   w_fl),
-            (-0.190, 0.014, 0.028, 0.132, 0.126,    0.116,    0.120,   w_fl),
+            # (y_off, x_in_t, x_out_m, x_out_l, x_in_l, z_top, z_mid, z_lo,  z_in_l, wts)
+            # Raíz delantera suavizada para que en Top View los hombros fluyan sin escalón
+            ( 0.068,  0.036,  0.056,   0.048,   0.036,  0.208, 0.180, 0.136, 0.138,  w_sh),
+            ( 0.044,  0.038,  0.072,   0.058,   0.038,  0.203, 0.170, 0.118, 0.124,  w_sh),
+            (-0.012,  0.040,  0.080,   0.060,   0.038,  0.190, 0.155, 0.102, 0.112,  w_fl),
+            (-0.070,  0.034,  0.073,   0.050,   0.032,  0.173, 0.143, 0.102, 0.112,  w_fl),
+            (-0.128,  0.025,  0.058,   0.036,   0.024,  0.155, 0.135, 0.108, 0.114,  w_fl),
+            (-0.182,  0.016,  0.040,   0.026,   0.016,  0.140, 0.128, 0.114, 0.118,  w_fl),
+            (-0.214,  0.011,  0.026,   0.018,   0.011,  0.131, 0.124, 0.117, 0.120,  w_fl),
         ]
+        # v_norm de los 4 vértices del perfil del ala:
+        # 0 (lomo superior)=0.08, 1 (flanco medio)=0.46, 2 (borde ventral)=0.92, 3 (cara interna)=0.68
+        w_vnorm = [0.08, 0.46, 0.92, 0.68]
+
         w_rings = []
         w_coords = []
-        for (wy, xin, xout, zt, zoh, zol, zil, wts) in w_spec:
+        for (wy, xit, xom, xol, xil, zt, zm, zl, zil, wts) in w_spec:
             coords = [
-                (sx * xin,  wy, zt),
-                (sx * xout, wy, zoh),
-                (sx * xout, wy, zol),
-                (sx * xin,  wy, zil),
+                (sx * xit, wy, zt),
+                (sx * xom, wy, zm),
+                (sx * xol, wy, zl),
+                (sx * xil, wy, zil),
             ]
             w_rings.append([add_v(c, wts) for c in coords])
             w_coords.append(coords)
 
-        w_tip_co = (sx * 0.018, -0.218, 0.126)
+        # Punta primaria afilada gris carbón oscuro por encima de la cola (crea el corte `<` clásico!)
+        w_tip_co = (sx * 0.014, -0.242, 0.122)
         w_tip = add_v(w_tip_co, w_fl)
 
         for ri in range(len(w_rings) - 1):
@@ -421,46 +580,49 @@ def build_pigeon_mesh(tex_img) -> bpy.types.Object:
             for k in range(4):
                 kn = (k + 1) % 4
                 uvs = [
-                    wing_bar_uv(ca[k][1], ca[k][2]),
-                    wing_bar_uv(cb[k][1], cb[k][2]),
-                    wing_bar_uv(cb[kn][1], cb[kn][2]),
-                    wing_bar_uv(ca[kn][1], ca[kn][2]),
+                    wing_uv(ca[k][1],  ca[k][2],  w_vnorm[k]),
+                    wing_uv(cb[k][1],  cb[k][2],  w_vnorm[k]),
+                    wing_uv(cb[kn][1], cb[kn][2], w_vnorm[kn]),
+                    wing_uv(ca[kn][1], ca[kn][2], w_vnorm[kn]),
                 ]
                 if sx < 0:
                     add_f([ra[k], rb[k], rb[kn], ra[kn]], uvs, smooth=True)
                 else:
                     add_f([ra[kn], rb[kn], rb[k], ra[k]], [uvs[3], uvs[2], uvs[1], uvs[0]], smooth=True)
 
-        uv_cap = [wing_bar_uv(w_coords[0][k][1], w_coords[0][k][2]) for k in range(4)]
+        # Tapa delantera del hombro
+        uv_cap = [wing_uv(w_coords[0][k][1], w_coords[0][k][2], w_vnorm[k]) for k in range(4)]
         if sx < 0:
             add_f([w_rings[0][3], w_rings[0][2], w_rings[0][1], w_rings[0][0]], [uv_cap[3], uv_cap[2], uv_cap[1], uv_cap[0]], smooth=True)
         else:
             add_f([w_rings[0][0], w_rings[0][1], w_rings[0][2], w_rings[0][3]], uv_cap, smooth=True)
 
-        uv_tip = wing_bar_uv(w_tip_co[1], w_tip_co[2])
+        # Punta afilada oscura
+        uv_tip = wing_uv(w_tip_co[1], w_tip_co[2], 0.45)
         for k in range(4):
             kn = (k + 1) % 4
-            uva = wing_bar_uv(w_coords[-1][k][1], w_coords[-1][k][2])
-            uvb = wing_bar_uv(w_coords[-1][kn][1], w_coords[-1][kn][2])
+            uva = wing_uv(w_coords[-1][k][1],  w_coords[-1][k][2],  w_vnorm[k])
+            uvb = wing_uv(w_coords[-1][kn][1], w_coords[-1][kn][2], w_vnorm[kn])
             if sx < 0:
-                add_f([w_rings[-1][k], w_tip, w_rings[-1][kn]], [uva, uv_tip, uvb], smooth=True)
+                add_f([w_rings[-1][k], w_tip, w_rings[-1][kn]], [uva, uv_tip, uvb], smooth=False)
             else:
-                add_f([w_rings[-1][kn], w_tip, w_rings[-1][k]], [uvb, uv_tip, uva], smooth=True)
+                add_f([w_rings[-1][kn], w_tip, w_rings[-1][k]], [uvb, uv_tip, uva], smooth=False)
 
     # ---------------------------------------------------------------------
-    # E. PATAS CORTAS Y FIRMES ROJO-CORAL (4.4 cm) + MUSLOS CORTOS INTEGRADOS
+    # E. MUSLOS RECOGIDOS SUAVES + PATAS CORTAS (~3.8 cm) Y FIRMES ROJO-CORAL
     # ---------------------------------------------------------------------
     for sx, leg_b, foot_b in [(-1.0, "Leg.L", "Foot.L"), (1.0, "Leg.R", "Foot.R")]:
-        lx = sx * 0.036
+        lx = sx * 0.034
+        # Muslo integrado estrecho que nace dentro de la panza (sin "shorts" cuadrados en Front View!)
         shank_rings = [
-            (0.094, -0.016, 0.024, {leg_b: 0.60, "Hips": 0.40}, REG_BELLY),
-            (0.056, -0.024, 0.011, {leg_b: 0.92, "Hips": 0.08}, REG_BELLY),
-            (0.053, -0.024, 0.008, {leg_b: 1.0},                REG_LEG),
-            (0.032, -0.016, 0.0075,{leg_b: 0.85, foot_b: 0.15}, REG_LEG),
-            (0.011, -0.006, 0.0075,{foot_b: 0.80, leg_b: 0.20}, REG_LEG),
+            (0.088, -0.022, 0.0155, {leg_b: 0.55, "Hips": 0.45}, False),
+            (0.054, -0.028, 0.0082, {leg_b: 0.92, "Hips": 0.08}, False),
+            (0.051, -0.028, 0.0068, {leg_b: 1.0},                True),
+            (0.030, -0.018, 0.0066, {leg_b: 0.85, foot_b: 0.15}, True),
+            (0.011, -0.008, 0.0070, {foot_b: 0.80, leg_b: 0.20}, True),
         ]
         s_rings = []
-        for sz, sy, rad, wts, _reg in shank_rings:
+        for sz, sy, rad, wts, _is_red in shank_rings:
             s_rings.append([
                 add_v((lx - rad, sy - rad, sz), wts),
                 add_v((lx - rad, sy + rad, sz), wts),
@@ -469,45 +631,54 @@ def build_pigeon_mesh(tex_img) -> bpy.types.Object:
             ])
         for ri in range(len(s_rings) - 1):
             ra, rb = s_rings[ri], s_rings[ri + 1]
-            reg = shank_rings[ri + 1][4]
-            uv_s = [
-                uv_rect_lerp(0.25, 0.15, *reg),
-                uv_rect_lerp(0.25, 0.85, *reg),
-                uv_rect_lerp(0.75, 0.85, *reg),
-                uv_rect_lerp(0.75, 0.15, *reg),
-            ]
+            is_red = shank_rings[ri + 1][4]
+            if is_red:
+                uv_s = [
+                    uv_rect_lerp(0.20, 0.12, *REG_LEG),
+                    uv_rect_lerp(0.20, 0.88, *REG_LEG),
+                    uv_rect_lerp(0.80, 0.88, *REG_LEG),
+                    uv_rect_lerp(0.80, 0.12, *REG_LEG),
+                ]
+            else:
+                # Muslo emplumado gris panza sombreada
+                uv_s = [
+                    uv_rect_lerp(0.28, 0.86, *REG_BODY_CONTINUOUS),
+                    uv_rect_lerp(0.28, 0.98, *REG_BODY_CONTINUOUS),
+                    uv_rect_lerp(0.72, 0.98, *REG_BODY_CONTINUOUS),
+                    uv_rect_lerp(0.72, 0.86, *REG_BODY_CONTINUOUS),
+                ]
             for s in range(4):
                 sn = (s + 1) % 4
                 add_f([ra[s], rb[s], rb[sn], ra[sn]], uv_s, smooth=(ri < 2))
 
-        ank_y = -0.006
+        ank_y = -0.008
         toes_spec = [
-            (sx * 0.000,  0.054),
-            (sx * -0.026, 0.040),
-            (sx *  0.026, 0.040),
-            (sx *  0.000,-0.038),
+            (sx *  0.000,  0.056),  # dedo central largo
+            (sx * -0.027,  0.042),  # dedo lateral interno
+            (sx *  0.027,  0.042),  # dedo lateral externo
+            (sx *  0.000, -0.038),  # espolón trasero firme
         ]
         for dx, dy in toes_spec:
             d_len = math.hypot(dx, dy)
-            px_n = (-dy / d_len) * 0.0054
-            py_n = ( dx / d_len) * 0.0054
+            px_n = (-dy / d_len) * 0.0060
+            py_n = ( dx / d_len) * 0.0060
             b0 = add_v((lx - px_n, ank_y - py_n, 0.011), {foot_b: 1.0})
             b1 = add_v((lx + px_n, ank_y + py_n, 0.011), {foot_b: 1.0})
             b2 = add_v((lx + px_n, ank_y + py_n, 0.000), {foot_b: 1.0})
             b3 = add_v((lx - px_n, ank_y - py_n, 0.000), {foot_b: 1.0})
-            tip_t = add_v((lx + dx, ank_y + dy, 0.004), {foot_b: 1.0})
-            tip_b = add_v((lx + dx, ank_y + dy, 0.000), {foot_b: 1.0})
+            tip_t = add_v((lx + dx, ank_y + dy, 0.0042), {foot_b: 1.0})
+            tip_b = add_v((lx + dx, ank_y + dy, 0.0000), {foot_b: 1.0})
 
             c_uv_quad = [
-                uv_rect_lerp(0.2, 0.2, *REG_LEG),
-                uv_rect_lerp(0.8, 0.2, *REG_LEG),
-                uv_rect_lerp(0.8, 0.9, *REG_LEG),
-                uv_rect_lerp(0.2, 0.9, *REG_LEG),
+                uv_rect_lerp(0.18, 0.15, *REG_LEG),
+                uv_rect_lerp(0.82, 0.15, *REG_LEG),
+                uv_rect_lerp(0.82, 0.88, *REG_LEG),
+                uv_rect_lerp(0.18, 0.88, *REG_LEG),
             ]
             c_uv_tri = [
-                uv_rect_lerp(0.2, 0.2, *REG_LEG),
-                uv_rect_lerp(0.8, 0.2, *REG_LEG),
-                uv_rect_lerp(0.5, 0.9, *REG_LEG),
+                uv_rect_lerp(0.20, 0.18, *REG_LEG),
+                uv_rect_lerp(0.80, 0.18, *REG_LEG),
+                uv_rect_lerp(0.50, 0.88, *REG_LEG),
             ]
             add_f([b0, b1, tip_t], c_uv_tri, smooth=False)
             add_f([b1, b2, tip_b, tip_t], c_uv_quad, smooth=False)
@@ -541,7 +712,7 @@ def build_pigeon_mesh(tex_img) -> bpy.types.Object:
     nt.links.new(bsdf.outputs["BSDF"], out_node.inputs["Surface"])
     mesh_obj.data.materials.append(mat)
 
-    print(f"[pigeon] Malla PSX v3 creada: {len(mesh_data.vertices)} vértices, {len(mesh_data.polygons)} triángulos")
+    print(f"[pigeon] Malla PSX v4 creada: {len(mesh_data.vertices)} vértices, {len(mesh_data.polygons)} triángulos")
     return mesh_obj
 
 
@@ -554,20 +725,20 @@ def build_armature(mesh_obj: bpy.types.Object) -> bpy.types.Object:
     eb = arm_data.edit_bones
 
     bones_def = {
-        "Root":   (Vector((0.0, 0.0, 0.0)),         Vector((0.0, 0.09, 0.0)),         None),
-        "Hips":   (Vector((0.0, -0.05, 0.130)),     Vector((0.0, 0.00, 0.145)),       "Root"),
-        "Spine":  (Vector((0.0, 0.00, 0.145)),      Vector((0.0, 0.04, 0.165)),       "Hips"),
-        "Chest":  (Vector((0.0, 0.04, 0.165)),      Vector((0.0, 0.08, 0.195)),       "Spine"),
-        "Neck":   (Vector((0.0, 0.08, 0.195)),      Vector((0.0, 0.10, 0.238)),       "Chest"),
-        "Head":   (Vector((0.0, 0.10, 0.238)),      Vector((0.0, 0.16, 0.235)),       "Neck"),
-        "Jaw":    (Vector((0.0, 0.13, 0.232)),      Vector((0.0, 0.165, 0.228)),      "Head"),
-        "Tail":   (Vector((0.0, -0.14, 0.120)),     Vector((0.0, -0.24, 0.088)),      "Hips"),
-        "Wing.L": (Vector((-0.052, 0.025, 0.180)),  Vector((-0.052, -0.145, 0.132)),  "Chest"),
-        "Wing.R": (Vector(( 0.052, 0.025, 0.180)),  Vector(( 0.052, -0.145, 0.132)),  "Chest"),
-        "Leg.L":  (Vector((-0.036, -0.018, 0.088)), Vector((-0.036, -0.006, 0.011)),  "Hips"),
-        "Foot.L": (Vector((-0.036, -0.006, 0.011)), Vector((-0.036,  0.044, 0.004)),  "Leg.L"),
-        "Leg.R":  (Vector(( 0.036, -0.018, 0.088)), Vector(( 0.036, -0.006, 0.011)),  "Hips"),
-        "Foot.R": (Vector(( 0.036, -0.006, 0.011)), Vector(( 0.036,  0.044, 0.004)),  "Leg.R"),
+        "Root":   (Vector((0.0,  0.00, 0.000)),     Vector((0.0,  0.09, 0.000)),      None),
+        "Hips":   (Vector((0.0, -0.06, 0.125)),     Vector((0.0,  0.00, 0.142)),      "Root"),
+        "Spine":  (Vector((0.0,  0.00, 0.142)),     Vector((0.0,  0.05, 0.162)),      "Hips"),
+        "Chest":  (Vector((0.0,  0.05, 0.160)),     Vector((0.0,  0.09, 0.188)),      "Spine"),
+        "Neck":   (Vector((0.0,  0.09, 0.188)),     Vector((0.0,  0.112, 0.224)),     "Chest"),
+        "Head":   (Vector((0.0,  0.112, 0.224)),    Vector((0.0,  0.170, 0.220)),     "Neck"),
+        "Jaw":    (Vector((0.0,  0.138, 0.217)),    Vector((0.0,  0.174, 0.213)),     "Head"),
+        "Tail":   (Vector((0.0, -0.155, 0.112)),    Vector((0.0, -0.266, 0.077)),     "Hips"),
+        "Wing.L": (Vector((-0.050, 0.032, 0.174)),  Vector((-0.050, -0.170, 0.128)),  "Chest"),
+        "Wing.R": (Vector(( 0.050, 0.032, 0.174)),  Vector(( 0.050, -0.170, 0.128)),  "Chest"),
+        "Leg.L":  (Vector((-0.034, -0.024, 0.086)), Vector((-0.034, -0.008, 0.011)),  "Hips"),
+        "Foot.L": (Vector((-0.034, -0.008, 0.011)), Vector((-0.034,  0.046, 0.004)),  "Leg.L"),
+        "Leg.R":  (Vector(( 0.034, -0.024, 0.086)), Vector(( 0.034, -0.008, 0.011)),  "Hips"),
+        "Foot.R": (Vector(( 0.034, -0.008, 0.011)), Vector(( 0.034,  0.046, 0.004)),  "Leg.R"),
     }
 
     for bname, (head, tail, _) in bones_def.items():
@@ -642,7 +813,7 @@ def create_actions_and_nla(arm_obj: bpy.types.Object):
         for f in frames:
             p = (f / float(end_f)) * math.tau
             sa, sb = math.sin(p), math.sin(p + math.pi)
-            bob_z = abs(math.sin(p)) * 0.008
+            bob_z = abs(math.sin(p)) * 0.007
             head_bob = math.sin(p * 2.0) * 0.020
             reset_pose(arm)
             set_bone_pose(arm, "Hips", f, rot_deg=(math.sin(p * 2.0) * 2.5, math.sin(p) * 3.5, math.sin(p) * 2.5), loc=(0.0, 0.0, bob_z))
@@ -675,22 +846,31 @@ def create_actions_and_nla(arm_obj: bpy.types.Object):
     build_action("run", 16, anim_run)
 
     def anim_eat(arm, end_f):
+        # Picoteo natural de paloma: todo el cuerpo pivota hacia adelante como balancín desde Hips
+        # (con patas contra-rotadas para mantenerse firmes en el suelo y alas pegadas al lomo),
+        # bajando el pico hasta tocar el suelo (z ~ 0.004) en picotazos rápidos y levantando entre pausas.
+        # (frame, hips_p, chest_p, neck_p, head_p, jaw_p, hips_z, hips_y)
         keys = [
-            (0,  -22.0, -28.0, -20.0,   0.0),
-            (4,  -42.0, -52.0, -34.0, -18.0),
-            (8,  -24.0, -30.0, -20.0,   0.0),
-            (13, -44.0, -54.0, -34.0, -20.0),
-            (18, -22.0, -28.0, -18.0,   0.0),
-            (23, -40.0, -48.0, -30.0, -16.0),
-            (30, -22.0, -28.0, -20.0,   0.0),
+            (0,  -22.0, -3.0,  -8.0,  -6.0,   0.0, -0.010, 0.010),
+            (4,  -46.0, -5.0, -18.0, -14.0, -12.0, -0.028, 0.022),  # picotazo 1 al ras del suelo
+            (8,  -28.0, -3.0, -10.0,  -6.0,   0.0, -0.014, 0.012),
+            (12, -47.0, -5.0, -18.0, -14.0, -14.0, -0.029, 0.023),  # picotazo 2 rápido
+            (17,  -6.0, -1.0,  -2.0,   2.0,   0.0, -0.002, 0.002),  # levanta bien la cabeza para tragar/mirar
+            (22, -45.0, -5.0, -17.0, -13.0, -10.0, -0.027, 0.021),  # picotazo 3 al suelo
+            (30, -22.0, -3.0,  -8.0,  -6.0,   0.0, -0.010, 0.010),
         ]
-        for f, chest_p, neck_p, head_p, jaw_p in keys:
+        for f, hips_p, chest_p, neck_p, head_p, jaw_p, hz, hy in keys:
             reset_pose(arm)
+            set_bone_pose(arm, "Hips", f, rot_deg=(hips_p, 0.0, 0.0), loc=(0.0, hy, hz))
+            set_bone_pose(arm, "Spine", f, rot_deg=(-3.0 if hips_p < -35.0 else -1.0, 0.0, 0.0))
             set_bone_pose(arm, "Chest", f, rot_deg=(chest_p, 0.0, 0.0))
             set_bone_pose(arm, "Neck", f, rot_deg=(neck_p, 0.0, 0.0))
             set_bone_pose(arm, "Head", f, rot_deg=(head_p, 0.0, 0.0))
             set_bone_pose(arm, "Jaw", f, rot_deg=(jaw_p, 0.0, 0.0))
-            set_bone_pose(arm, "Tail", f, rot_deg=(16.0, 0.0, 0.0))
+            set_bone_pose(arm, "Tail", f, rot_deg=(-4.0 if hips_p < -35.0 else 0.0, 0.0, 0.0))
+            # Contra-rotar las patas exactamente igual que Hips para que los dedos queden plantados en el piso
+            set_bone_pose(arm, "Leg.L", f, rot_deg=(-hips_p, 0.0, 0.0))
+            set_bone_pose(arm, "Leg.R", f, rot_deg=(-hips_p, 0.0, 0.0))
     build_action("eat", 30, anim_eat)
 
     def anim_coo(arm, end_f):
@@ -797,7 +977,7 @@ def create_actions_and_nla(arm_obj: bpy.types.Object):
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    extract_clean_atlas(REF_IMAGE_PATH, OUT_PNG)
+    build_psx_pigeon_atlas(OUT_PNG)
     tex_img = bpy.data.images.load(OUT_PNG)
 
     mesh_obj = build_pigeon_mesh(tex_img)
@@ -824,7 +1004,7 @@ def main():
         export_materials='EXPORT',
         export_image_format='AUTO',
     )
-    print(f">>> GLB DE LA PALOMA PSX v3 EXPORTADO EN: {OUT_GLB} <<<")
+    print(f">>> GLB DE LA PALOMA PSX v4 EXPORTADO EN: {OUT_GLB} <<<")
 
 
 if __name__ == "__main__":

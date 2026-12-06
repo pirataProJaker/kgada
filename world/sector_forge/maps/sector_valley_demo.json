@@ -1,0 +1,253 @@
+{
+  "meta": {
+    "id": "sector_valley_demo",
+    "display_name": "Valle del Sector (Demo Battlefield)",
+    "size_x": 512.0,
+    "size_z": 512.0,
+    "cell_size": 4.0,
+    "sector_grid": 4,
+    "base_height": 2.0,
+    "has_water": true,
+    "water_level": -1.6,
+    "seed": 1337,
+    "potato_mode": true
+  },
+  "biome": {
+    "uv_scale": 0.14,
+    "rock_uv_scale": 0.16,
+    "dirt_slope_start_deg": 14.0,
+    "rock_slope_start_deg": 26.0,
+    "rock_slope_full_deg": 40.0,
+    "shore_height_band": 1.8,
+    "vertex_snap_precision": 0.0
+  },
+  "terrain_ops": [
+    {
+      "type": "ridge",
+      "from": [-245.0, -230.0],
+      "to": [245.0, -230.0],
+      "width": 65.0,
+      "height": 34.0,
+      "sharpness": 1.25
+    },
+    {
+      "type": "ridge",
+      "from": [-245.0, 235.0],
+      "to": [245.0, 235.0],
+      "width": 60.0,
+      "height": 28.0,
+      "sharpness": 1.25
+    },
+    {
+      "type": "hill",
+      "x": -165.0,
+      "z": -30.0,
+      "radius": 105.0,
+      "height": 26.0,
+      "sharpness": 1.15
+    },
+    {
+      "type": "hill",
+      "x": -150.0,
+      "z": 105.0,
+      "radius": 85.0,
+      "height": 18.0,
+      "sharpness": 1.2
+    },
+    {
+      "type": "plateau",
+      "shape": "rect",
+      "x": 155.0,
+      "z": -20.0,
+      "size_x": 92.0,
+      "size_z": 120.0,
+      "rotation_deg": -12.0,
+      "height": 24.0,
+      "cliff_width": 14.0,
+      "mode": "max"
+    },
+    {
+      "type": "hill",
+      "x": 165.0,
+      "z": 115.0,
+      "radius": 75.0,
+      "height": 15.0,
+      "sharpness": 1.2
+    },
+    {
+      "type": "channel",
+      "points": [
+        [-256.0, -110.0],
+        [-130.0, -90.0],
+        [-35.0, -72.0],
+        [45.0, -82.0],
+        [110.0, -118.0],
+        [256.0, -135.0]
+      ],
+      "width": 16.0,
+      "bank_width": 14.0,
+      "mode": "target_bed",
+      "bed_height": -4.6,
+      "surface": "dirt"
+    },
+    {
+      "type": "crater",
+      "x": -52.0,
+      "z": 62.0,
+      "radius": 14.0,
+      "depth": 3.0,
+      "rim_height": 1.1
+    },
+    {
+      "type": "noise",
+      "amplitude": 1.1,
+      "frequency": 0.018,
+      "octaves": 3,
+      "seed": 1337
+    }
+  ],
+  "flatten_zones": [
+    {
+      "type": "rect",
+      "x": -4.0,
+      "z": 14.0,
+      "size_x": 96.0,
+      "size_z": 78.0,
+      "rotation_deg": 0.0,
+      "target_height": 2.4,
+      "blend_width": 18.0,
+      "surface": "pad"
+    },
+    {
+      "type": "rect",
+      "x": -10.0,
+      "z": 168.0,
+      "size_x": 72.0,
+      "size_z": 46.0,
+      "rotation_deg": 0.0,
+      "target_height": 3.0,
+      "blend_width": 18.0,
+      "surface": "pad"
+    },
+    {
+      "type": "rect",
+      "x": 12.0,
+      "z": -162.0,
+      "size_x": 72.0,
+      "size_z": 46.0,
+      "rotation_deg": 0.0,
+      "target_height": 3.0,
+      "blend_width": 18.0,
+      "surface": "pad"
+    },
+    {
+      "type": "circle",
+      "x": -120.0,
+      "z": -18.0,
+      "radius": 22.0,
+      "target_height": "auto",
+      "blend_width": 14.0,
+      "surface": "dirt"
+    },
+    {
+      "type": "path",
+      "points": [
+        [-10.0, 148.0],
+        [-8.0, 90.0],
+        [-4.0, 48.0],
+        [-4.0, -25.0],
+        [4.0, -76.0],
+        [10.0, -142.0]
+      ],
+      "width": 12.0,
+      "blend_width": 10.0,
+      "target_height": 2.4,
+      "surface": "dirt"
+    },
+    {
+      "type": "path",
+      "points": [
+        [-50.0, 14.0],
+        [-88.0, 0.0],
+        [-120.0, -18.0]
+      ],
+      "width": 9.0,
+      "blend_width": 10.0,
+      "target_height": "follow_terrain",
+      "surface": "dirt"
+    },
+    {
+      "type": "path",
+      "points": [
+        [42.0, 14.0],
+        [85.0, 20.0],
+        [118.0, 26.0],
+        [145.0, 10.0]
+      ],
+      "width": 9.0,
+      "blend_width": 10.0,
+      "target_height": "follow_terrain",
+      "surface": "dirt"
+    }
+  ],
+  "forest_zones": [
+    {
+      "shape": "circle",
+      "x": -145.0,
+      "z": 78.0,
+      "radius": 68.0,
+      "profile_id": "pine_boreal",
+      "count": 26,
+      "min_spacing": 11.0,
+      "max_slope_deg": 25.0,
+      "avoid_flat_zones": true,
+      "avoid_water": true
+    },
+    {
+      "shape": "circle",
+      "x": 115.0,
+      "z": 115.0,
+      "radius": 65.0,
+      "profile_id": "classic_oak",
+      "count": 20,
+      "min_spacing": 12.0,
+      "max_slope_deg": 24.0,
+      "avoid_flat_zones": true,
+      "avoid_water": true
+    },
+    {
+      "shape": "circle",
+      "x": -125.0,
+      "z": -145.0,
+      "radius": 62.0,
+      "profile_id": "pine_boreal",
+      "count": 22,
+      "min_spacing": 11.0,
+      "max_slope_deg": 25.0,
+      "avoid_flat_zones": true,
+      "avoid_water": true
+    },
+    {
+      "shape": "circle",
+      "x": 152.0,
+      "z": -20.0,
+      "radius": 42.0,
+      "profile_id": "pine_boreal",
+      "count": 12,
+      "min_spacing": 10.0,
+      "max_slope_deg": 18.0,
+      "avoid_flat_zones": true,
+      "avoid_water": true
+    }
+  ],
+  "gameplay": {
+    "playable_margin": 20.0,
+    "hq_alpha": { "x": -10.0, "z": 168.0 },
+    "hq_bravo": { "x": 12.0, "z": -162.0 },
+    "capture_points": [
+      { "id": "A", "name": "Colina Oeste", "x": -120.0, "z": -18.0, "radius": 20.0 },
+      { "id": "B", "name": "Plaza Central", "x": -4.0, "z": 14.0, "radius": 24.0 },
+      { "id": "C", "name": "Meseta Acantilado", "x": 155.0, "z": -20.0, "radius": 20.0 }
+    ]
+  }
+}

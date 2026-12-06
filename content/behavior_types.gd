@@ -11,6 +11,10 @@ const TYPES := {
 		"config_script": "res://content/chest_config.gd",
 		"behavior_script": "res://content/behaviors/chest_behavior.gd",
 	},
+	"Arma": {
+		"config_script": "res://content/weapon_config.gd",
+		"behavior_script": "",
+	},
 }
 
 

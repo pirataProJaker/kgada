@@ -20,6 +20,7 @@ const FLOATS_PER_INSTANCE := 20
 ## - vulture (horneado 0.53m) -> 1.15x (~0.61 m de alto)
 ## - crow (horneado 0.34m)    -> 1.05x (~0.36 m de alto)
 ## - pigeon (horneado 0.29m)  -> 1.00x (~0.29 m de alto)
+## - owl (horneado 0.38m)     -> 1.08x (~0.41 m de alto)
 const SPECIES_BASE_SCALE := {
 	"cow": 1.48,
 	"bear": 1.38,
@@ -31,6 +32,7 @@ const SPECIES_BASE_SCALE := {
 	"vulture": 1.15,
 	"crow": 1.05,
 	"pigeon": 1.00,
+	"owl": 1.08,
 }
 
 enum State {
@@ -665,6 +667,8 @@ func _apply_state_to_instance(pool: SpeciesPool, idx: int, new_state: int, with_
 				anim_name = "caw"
 			elif pool.data.has_animation("coo"):
 				anim_name = "coo"
+			elif pool.data.has_animation("hoot"):
+				anim_name = "hoot"
 			else:
 				anim_name = "idle"
 			speed = 0.0

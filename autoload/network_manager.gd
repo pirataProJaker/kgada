@@ -18,7 +18,65 @@ const PLAYER_SCENE := preload("res://player/player.tscn")
 # Lo asigna la escena principal (ver tests/world_test.gd).
 var players_container: Node = null
 
+# Servidor seleccionado en el navegador multijugador (leído por `scenes/sector_match.tscn`).
+var selected_server_info: Dictionary = {}
+var _master_servers: Array[Dictionary] = []
+
 var _spawned_peer_ids: Array[int] = []
+
+
+## Devuelve la lista de servidores para el menú multijugador estilo Half-Life.
+## Siempre incluye por defecto el servidor local `"prueba"` para jugar solo al instante;
+## en Fase 3 el Master Server Rust inyectará salas remotas vía `set_master_server_list()`.
+func get_server_list() -> Array[Dictionary]:
+	var list: Array[Dictionary] = [
+		{
+			"id": "local_prueba",
+			"name": "prueba",
+			"map_id": "caspian_frontier_1km",
+			"map_name": "Frontera del Río (1 km²)",
+			"map_path": "res://world/sector_forge/maps/caspian_frontier_1km.json",
+			"mode": "Conquista",
+			"players": 0,
+			"max_players": 32,
+			"ping_ms": 0,
+			"address": "127.0.0.1",
+			"port": PORT,
+			"is_local_solo": true,
+			"protected": false,
+		}
+	]
+	for srv in _master_servers:
+		list.append(srv.duplicate())
+	return list
+
+
+func set_master_server_list(servers: Array) -> void:
+	_master_servers.clear()
+	for s in servers:
+		if s is Dictionary:
+			_master_servers.append((s as Dictionary).duplicate())
+
+
+func select_server(info: Dictionary) -> void:
+	selected_server_info = info.duplicate()
+
+
+func get_active_server_info() -> Dictionary:
+	if not selected_server_info.is_empty():
+		return selected_server_info
+	return get_server_list()[0]
+
+
+func get_player_name() -> String:
+	return "Soldado"
+
+
+func disconnect_session() -> void:
+	if multiplayer.has_multiplayer_peer():
+		multiplayer.multiplayer_peer.close()
+		multiplayer.multiplayer_peer = null
+	_spawned_peer_ids.clear()
 
 
 func host_game() -> void:
@@ -36,25 +94,35 @@ func host_game() -> void:
 	_on_peer_connected(multiplayer.get_unique_id())
 
 
-func join_game(address: String) -> void:
+func join_game(address: String, port: int = PORT) -> void:
 	_clear_all_players()
 
 	var peer := ENetMultiplayerPeer.new()
-	var error := peer.create_client(address, PORT)
+	var error := peer.create_client(address, port)
 	if error != OK:
 		connection_status_changed.emit("Error al conectar: %s" % error)
 		return
 
 	multiplayer.multiplayer_peer = peer
-	multiplayer.connected_to_server.connect(func() -> void:
-		connection_status_changed.emit("Conectado a %s" % address)
-	)
-	multiplayer.connection_failed.connect(func() -> void:
-		connection_status_changed.emit("No se pudo conectar a %s" % address)
-	)
-	multiplayer.server_disconnected.connect(func() -> void:
-		connection_status_changed.emit("El servidor se desconecto.")
-	)
+	if not multiplayer.connected_to_server.is_connected(_on_connected_to_server):
+		multiplayer.connected_to_server.connect(_on_connected_to_server)
+	if not multiplayer.connection_failed.is_connected(_on_connection_failed):
+		multiplayer.connection_failed.connect(_on_connection_failed)
+	if not multiplayer.server_disconnected.is_connected(_on_server_disconnected):
+		multiplayer.server_disconnected.connect(_on_server_disconnected)
+	connection_status_changed.emit("Conectando a %s:%d..." % [address, port])
+
+
+func _on_connected_to_server() -> void:
+	connection_status_changed.emit("Conectado al servidor.")
+
+
+func _on_connection_failed() -> void:
+	connection_status_changed.emit("No se pudo conectar al servidor.")
+
+
+func _on_server_disconnected() -> void:
+	connection_status_changed.emit("El servidor se desconectó.")
 
 
 ## Para el modo solo (sin host/join): asegura que exista el jugador local sin

@@ -24,15 +24,27 @@ var _cursor_slot: Dictionary = {"definition": null, "count": 0}
 var _inventory_open := false
 
 
+const CombatHudScript = preload("res://ui/combat_hud.gd")
+
+
 func _ready() -> void:
 	inventory_panel.visible = false
 	cursor_label.visible = false
+	if DisplayServer.get_name() != "headless":
+		var ch := CombatHudScript.new()
+		ch.name = "CombatHud"
+		add_child(ch)
 
 
 func _process(_delta: float) -> void:
-	if _inventory == null:
+	if not is_instance_valid(_inventory):
+		_inventory = null
+		hotbar_slots_container.visible = false
+		inventory_panel.visible = false
+		_inventory_open = false
 		_try_bind_inventory()
 		return
+	hotbar_slots_container.visible = true
 
 	if _inventory_open:
 		cursor_label.global_position = get_viewport().get_mouse_position() + Vector2(12, 12)

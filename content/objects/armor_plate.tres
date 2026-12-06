@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://content/consumable_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+id = "core/armor_plate"
+display_name = "Chaleco"
+consumable_type = "armor"
+armor_amount = 50.0
+use_cooldown = 1.1
+use_label = "Equipar placa (+50 ARM)"

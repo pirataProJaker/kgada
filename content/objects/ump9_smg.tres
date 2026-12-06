@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="WeaponConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://content/weapon_config.gd" id="1_weapon"]
+
+[resource]
+script = ExtResource("1_weapon")
+id = "core/ump9_smg"
+display_name = "Subfusil UMP-9"
+model_path = "res://assets/guns/OldDacuiriGuns/ump9.glb"
+model_scale = 1.0
+icon_path = ""
+weapon_type = "rifle"
+is_automatic = true
+select_fire = true
+is_suppressed = false
+noise_level = 0.78
+damage = 25.0
+ammo_caliber = "9x19"
+clip_size = 30
+starting_reserve_mags = 4
+max_reserve_ammo = 240
+fire_cooldown = 0.105
+range_meters = 240.0
+reload_duration = 1.65
+reload_empty_duration = 2.1
+movement_speed_mult = 0.97
+grip_offset = Vector3(0, 0, 0)
+grip_rotation_deg = Vector3(0, 0, 0)
+muzzle_velocity = 380.0
+gravity_scale = 1.0
+drag_coeff = 0.00062
+dropoff_start_m = 25.0
+dropoff_end_m = 105.0
+min_damage_ratio = 0.52
+headshot_multiplier = 1.8
+penetration_power = 0.28
+pellets = 1
+recoil_pitch_deg = 0.96
+recoil_yaw_deg = 0.42
+recoil_recovery_speed = 12.2
+hip_spread_deg = 1.75
+ads_spread_deg = 0.3
+move_spread_deg = 1.05
+bloom_per_shot_deg = 0.2
+bloom_max_deg = 2.9
+bloom_decay_per_sec = 6.2
+ads_fov = 57.0
+ads_offset = Vector3(0, 0, 0)

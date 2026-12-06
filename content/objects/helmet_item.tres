@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://content/consumable_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+id = "core/helmet_item"
+display_name = "Casco"
+consumable_type = "helmet"
+helmet_amount = 50.0
+use_cooldown = 0.9
+use_label = "Equipar casco (+50 CAS)"

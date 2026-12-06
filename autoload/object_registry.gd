@@ -60,6 +60,37 @@ func find(query: String) -> ObjectDefinition:
 	if query.is_empty():
 		return null
 	var lower_query := query.to_lower()
+	const ALIASES := {
+		"piton": "python",
+		"pitón": "python",
+		"ak": "ak47",
+		"ak-47": "ak47",
+		"m16a2": "m16",
+		"mp5": "mp5sd",
+		"ump": "ump9",
+		"ump-9": "ump9",
+		"honey": "honey_badger",
+		"honeybadger": "honey_badger",
+		"mac": "mac10",
+		"mac-10": "mac10",
+		"beretta": "m9",
+		"sig": "p226",
+		"mk23": "socom",
+		"vendaje": "bandage",
+		"venda": "bandage",
+		"botiquin": "medkit",
+		"botiquín": "medkit",
+		"chaleco": "armor_plate",
+		"placa": "armor_plate",
+		"armadura": "armor_plate",
+		"casco": "helmet_item",
+		"helmet": "helmet_item",
+		"municion": "ammo_box",
+		"munición": "ammo_box",
+		"ammo": "ammo_box",
+	}
+	if ALIASES.has(lower_query):
+		lower_query = ALIASES[lower_query]
 
 	if _definitions.has(query):
 		return _definitions[query]
@@ -76,5 +107,9 @@ func find(query: String) -> ObjectDefinition:
 			return def
 	for def in _definitions.values():
 		if def.display_name.to_lower().contains(lower_query):
+			return def
+	for def in _definitions.values():
+		var short_id: String = def.id.get_file() if def.id.contains("/") else def.id
+		if short_id.to_lower().contains(lower_query):
 			return def
 	return null

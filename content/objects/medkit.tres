@@ -1,0 +1,14 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://content/consumable_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+id = "core/medkit"
+display_name = "Botiquín"
+consumable_type = "heal"
+heal_amount = 55.0
+stops_bleeding = true
+clears_leg_slow = true
+use_cooldown = 1.4
+use_label = "Usar botiquín"

@@ -22,9 +22,7 @@ func _on_play_pressed() -> void:
 
 
 func _on_multiplayer_pressed() -> void:
-	# TODO: pantalla de lista de servers (estilo lista de "experiencias" de
-	# Roblox) - todavia no esta construida, ver diseño en memoria del repo.
-	push_warning("[main_menu] Multijugador (lista de servers) todavia no esta implementado.")
+	get_tree().change_scene_to_file("res://ui/multiplayer_menu.tscn")
 
 
 func _on_editor_pressed() -> void:

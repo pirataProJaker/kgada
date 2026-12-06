@@ -12,18 +12,24 @@ const BARK_SHADER = preload("res://world/procedural_trees/bark_shader.gdshader")
 
 static var _bark_materials: Dictionary = {}
 static var _leaf_materials: Dictionary = {}
+static var _texture_cache: Dictionary = {}
 
 
 static func _load_texture(path: String) -> Texture2D:
+	if _texture_cache.has(path):
+		return _texture_cache[path]
 	var global_path := ProjectSettings.globalize_path(path)
 	if FileAccess.file_exists(global_path):
 		var img := Image.load_from_file(global_path)
 		if img != null:
 			img.generate_mipmaps()
-			return ImageTexture.create_from_image(img)
+			var tex := ImageTexture.create_from_image(img)
+			_texture_cache[path] = tex
+			return tex
 	if ResourceLoader.exists(path):
 		var res = load(path)
 		if res is Texture2D:
+			_texture_cache[path] = res
 			return res
 	return null
 

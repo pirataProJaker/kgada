@@ -8,6 +8,7 @@ class_name PlacementController
 ## el fantasma en verde) se coloca de verdad y se consume del inventario.
 
 const PLACEMENT_MAX_DISTANCE := 6.0
+const ConsumableConfigScript = preload("res://content/consumable_config.gd")
 const OVERLAP_CHECK_SIZE := Vector3(0.7, 0.5, 0.7)
 const OVERLAP_SURFACE_GAP := 0.08 # separa la caja de prueba de la superficie para no chocar contra el propio piso
 const MIN_SURFACE_NORMAL_Y := 0.3 # evita colocar en paredes/techos muy inclinados
@@ -51,7 +52,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _rebuild_ghost(definition: ObjectDefinition) -> void:
 	_clear_ghost()
 	_ghost_definition = definition
-	if definition == null:
+	if definition == null or definition is WeaponConfig or definition is ConsumableConfigScript:
 		return
 
 	var model := ContentLoader.load_model_for_definition(definition)

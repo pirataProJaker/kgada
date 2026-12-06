@@ -44,7 +44,25 @@ const DEFAULT_APPLIANCE_TEXTURES: Dictionary = {
 	"sandbags_atlas": "res://assets/textures/military/sandbags_atlas.png",
 	"barrier_gate_atlas": "res://assets/textures/props/barrier_gate_atlas.png",
 	"military_tile_01": "res://assets/textures/military/military_tile_01_r0_c0.png",
-	"pared_cremita_ext": "res://assets/textures/house/pared_cremita_ext_seamless.png"
+	"pared_cremita_ext": "res://assets/textures/house/pared_cremita_ext_seamless.png",
+	"pared_amarilla_ext": "res://assets/textures/house/pared_amarilla_ext_seamless.png",
+	"pared_blanca_ext": "res://assets/textures/house/pared_blanca_ext_seamless.png",
+	"pared_gris_ext": "res://assets/textures/house/pared_gris_ext_seamless.png",
+	"pared_azul_ext": "res://assets/textures/house/pared_azul_ext_seamless.png",
+	"pared_ladrillo": "res://assets/textures/house/pared_ladrillo.png",
+	"tactical_bridge_asphalt": "res://assets/textures/military/tactical/bridge_asphalt.png",
+	"tactical_concrete": "res://assets/textures/military/tactical/bridge_concrete.png",
+	"tactical_steel": "res://assets/textures/military/tactical/steel_truss.png",
+	"tactical_tower_hazard": "res://assets/textures/military/tactical/steel_red_white.png",
+	"tactical_container_red": "res://assets/textures/military/tactical/container_red.png",
+	"tactical_container_blue": "res://assets/textures/military/tactical/container_blue.png",
+	"tactical_container_olive": "res://assets/textures/military/tactical/container_olive.png",
+	"tactical_hesco": "res://assets/textures/military/tactical/hesco_bastion.png",
+	"tactical_sheet_metal": "res://assets/textures/military/tactical/hangar_corrugated.png",
+	"tactical_radome": "res://assets/textures/military/tactical/radar_radome.png",
+	"tactical_flags": "res://assets/textures/military/tactical/flag_atlas.png",
+	"tactical_helipad": "res://assets/textures/military/tactical/helipad_deck.png",
+	"tactical_roof_terracotta": "res://assets/textures/military/tactical/roof_terracotta.png"
 }
 
 const DEFAULT_OFFICE_TEXTURES: Dictionary = {

@@ -7,9 +7,10 @@ Copia literal mejorada de `assets/characters/psx_humanoid.glb` -> `assets/charac
 - Suelda los 93 vértices divididos de costuras UV (cero grietas al inflar BlendShapes) y agrega cortes
   limpios sobre la superficie en cuello, cintura, manga corta, muñeca, rodilla y tobillo (289 verts / 574 tris).
 - 7 superficies modulares + 6 Shape Keys suaves sin doble abultamiento en costuras compartidas + 2 peinados (`Hair_Short`, `Hair_Medium`).
-- 6 animaciones limpias a 24 FPS auto-aterrizadas (min_z = 0.000 m):
-  `idle`, `walk`, `rifle_aim`, `rifle_walk`, `rifle_fire`, `rifle_walk_fire` (con IK analítico de 2 huesos
-  bloqueando ambas manos sobre la empuñadura y guardamano del AK-47 real).
+- 12 animaciones limpias a 24 FPS auto-aterrizadas (min_z = 0.000 m):
+  `idle`, `walk`, `rifle_aim`, `rifle_walk`, `rifle_fire`, `rifle_walk_fire`, `rifle_idle`, `rifle_reload`,
+  `pistol_idle`, `pistol_aim`, `pistol_walk`, `pistol_fire`, `pistol_walk_fire`, `pistol_reload`
+  (con IK analítico de 2 huesos bloqueando ambas manos sobre `ak47.glb` o `python.glb` en `WeaponSocket.R`).
 """
 
 import math
@@ -1468,6 +1469,347 @@ def create_clean_human_animations(arm_obj: bpy.types.Object, body_obj: bpy.types
             )
             auto_ground_hips(f, 0.0)
     build_action("rifle_reload", 44, anim_rifle_reload)
+
+    # =========================================================================
+    # ANIMACIONES DE PISTOLA / REVÓLVER PYTHON CON IK ANATÓMICO (SIN CLIPPING)
+    # =========================================================================
+    # En python.glb la empuñadura está en (0,0,0), base del mango en (0, -0.033, -0.050) y cilindro en (0, +0.100, +0.078).
+    # Postura táctica de videojuego (Weaver / Isósceles): manos extendidas al frente a altura de mira en aim,
+    # y guardia baja ("low-ready") a dos manos frente al esternón en idle.
+    PISTOL_RHAND_OFFSET     = Vector((+0.008, -0.015, -0.008))
+    PISTOL_SUPPORT_OFFSET   = Vector((-0.026, -0.014, -0.024))
+    PISTOL_AIM_OFFSET       = Vector((-0.110, +0.555, +0.028))  # brazos firmes al frente, miras a altura de ojos
+    PISTOL_LOW_READY_OFFSET = Vector((-0.062, +0.465, -0.215))  # guardia baja táctica (low-ready) visible incluso OTS
+
+    def pose_pistol_upper_body_and_hands(
+        frame: int,
+        gun_offset_from_r_shoulder: Vector,
+        gun_rot_deg: tuple[float, float, float],
+        chest_deg: tuple[float, float, float],
+        head_deg: tuple[float, float, float],
+        clav_l_deg: tuple[float, float, float] = (0.0, -3.0, +16.0),
+        clav_r_deg: tuple[float, float, float] = (0.0, +3.0, -12.0),
+        left_target_world: Vector = None,
+        left_pole_hint: Vector = None,
+        right_pole_hint: Vector = None,
+        left_hand_fwd_world: Vector = None,
+        left_palm_normal_world: Vector = None,
+        left_curl_deg: float = 68.0,
+        right_curl_deg: float = 78.0,
+    ):
+        key_arm_pose("Chest", frame, world_deg=chest_deg)
+        key_arm_pose("Head", frame, world_deg=head_deg)
+        key_arm_pose("Clavicle.L", frame, world_deg=clav_l_deg)
+        key_arm_pose("Clavicle.R", frame, world_deg=clav_r_deg)
+        bpy.context.view_layer.update()
+
+        s_r = arm_obj.pose.bones["UpperArm.R"].head.copy()
+        r_gun = Euler(
+            (math.radians(gun_rot_deg[0]), math.radians(gun_rot_deg[1]), math.radians(gun_rot_deg[2])),
+            'XYZ',
+        ).to_matrix()
+
+        p_grip = s_r + gun_offset_from_r_shoulder
+        p_rhand = p_grip + (r_gun @ PISTOL_RHAND_OFFSET)
+        p_left = left_target_world if left_target_world is not None else (p_grip + (r_gun @ PISTOL_SUPPORT_OFFSET))
+
+        # Mano derecha empuñando el revólver apuntando al frente
+        r_hand_fwd = r_gun @ Vector((-0.14, +0.88, +0.44)).normalized()
+        r_palm_n   = r_gun @ Vector((-0.96, +0.08, +0.26)).normalized()
+        solve_arm_ik_to_target(
+            side=+1.0,
+            frame=frame,
+            target_palm=p_rhand,
+            pole_hint=right_pole_hint if right_pole_hint is not None else Vector((+0.55, -0.15, -0.82)),
+            hand_fwd_hint=r_hand_fwd,
+            hand_palm_normal=r_palm_n,
+            finger_curl_deg=right_curl_deg,
+        )
+
+        # Mano izquierda envolviendo por fuera/abajo la mano derecha y la base de la empuñadura (agarre isósceles)
+        l_hand_fwd = left_hand_fwd_world if left_hand_fwd_world is not None else (r_gun @ Vector((+0.42, +0.86, +0.28)).normalized())
+        l_palm_n   = left_palm_normal_world if left_palm_normal_world is not None else (r_gun @ Vector((+0.92, -0.18, +0.34)).normalized())
+        solve_arm_ik_to_target(
+            side=-1.0,
+            frame=frame,
+            target_palm=p_left,
+            pole_hint=left_pole_hint if left_pole_hint is not None else Vector((-0.55, -0.15, -0.82)),
+            hand_fwd_hint=l_hand_fwd,
+            hand_palm_normal=l_palm_n,
+            finger_curl_deg=left_curl_deg,
+        )
+        ws_rest_rot = arm_obj.data.bones["WeaponSocket.R"].matrix_local.to_3x3()
+        set_bone_world_matrix("WeaponSocket.R", frame, r_gun @ ws_rest_rot, desired_head_world=p_grip)
+        return s_r, p_grip, r_gun
+
+    # 9. PISTOL_IDLE (0..32 @ 24 FPS): postura táctica clásica de videojuego (low-ready a dos manos)
+    def anim_pistol_idle(end_f: int):
+        for f in range(0, end_f + 1, 4):
+            t = (f / float(end_f)) * math.tau
+            br = math.sin(t)
+            scan = math.sin(t * 0.5)
+            reset_pose()
+            # Postura atlética con piernas escalonadas y rodillas ligeramente flexionadas
+            key_arm_pose("Hips", f, world_deg=(-2.5, br * 0.4, -10.0), world_loc=(0.0, 0.0, 0.0))
+            key_arm_pose("Thigh.L", f, world_deg=(+12.0, -4.5, +5.0))
+            key_arm_pose("Shin.L",  f, world_deg=(-16.0, +2.0,  0.0))
+            key_arm_pose("Foot.L",  f, world_deg=( +4.0, +2.5,  0.0))
+
+            key_arm_pose("Thigh.R", f, world_deg=(-10.0, +5.0, -6.0))
+            key_arm_pose("Shin.R",  f, world_deg=(-13.0, -2.0,  0.0))
+            key_arm_pose("Foot.R",  f, world_deg=(+23.0, -2.5,  0.0))
+
+            pose_pistol_upper_body_and_hands(
+                frame=f,
+                gun_offset_from_r_shoulder=PISTOL_LOW_READY_OFFSET + Vector((0.0, 0.0, br * 0.006)),
+                gun_rot_deg=(-28.0 + br * 1.1, -2.0, +3.0),
+                chest_deg=(-5.0 - br * 1.1, -br * 0.4, -7.0),
+                head_deg=(+3.5 + br * 0.8, 0.0, +17.0 + scan * 4.5),
+                clav_l_deg=(0.0, -3.5 - br * 0.5, +12.0),
+                clav_r_deg=(0.0, +3.5 + br * 0.5, -10.0),
+                left_pole_hint=Vector((-0.68, -0.28, -0.68)),
+                right_pole_hint=Vector((+0.68, -0.28, -0.68)),
+                left_curl_deg=66.0,
+                right_curl_deg=76.0,
+            )
+            auto_ground_hips(f, 0.0)
+    build_action("pistol_idle", 32, anim_pistol_idle)
+
+    # 10. PISTOL_AIM (0..24 @ 24 FPS): puntería táctica de videojuego (Weaver/Isósceles extendida al frente)
+    def anim_pistol_aim(end_f: int):
+        for f in range(0, end_f + 1, 4):
+            t = (f / float(end_f)) * math.tau
+            br = math.sin(t)
+            reset_pose()
+            key_arm_pose("Hips", f, world_deg=(-4.0, 0.0, -12.0), world_loc=(0.0, 0.0, 0.0))
+            key_arm_pose("Thigh.L", f, world_deg=(+18.0, -5.0, +6.0))
+            key_arm_pose("Shin.L",  f, world_deg=(-24.0, +2.0,  0.0))
+            key_arm_pose("Foot.L",  f, world_deg=( +6.0, +3.0,  0.0))
+
+            key_arm_pose("Thigh.R", f, world_deg=(-14.0, +5.5, -8.0))
+            key_arm_pose("Shin.R",  f, world_deg=(-18.0, -2.0,  0.0))
+            key_arm_pose("Foot.R",  f, world_deg=(+32.0, -3.0,  0.0))
+
+            pose_pistol_upper_body_and_hands(
+                frame=f,
+                gun_offset_from_r_shoulder=PISTOL_AIM_OFFSET + Vector((0.0, 0.0, br * 0.004)),
+                gun_rot_deg=(br * 0.45, 0.0, 0.0),
+                chest_deg=(-8.0 - br * 0.6, 0.0, -8.0),
+                head_deg=(+5.0 + br * 0.4, +5.0, +20.0),
+            )
+            auto_ground_hips(f, 0.0)
+    build_action("pistol_aim", 24, anim_pistol_aim)
+
+    # 11. PISTOL_WALK (0..24 @ 24 FPS): caminata táctica apuntando la Python al frente
+    def anim_pistol_walk(end_f: int):
+        for f in range(0, end_f + 1, 2):
+            phase = (f / float(end_f)) * math.tau
+            hx, hroll, hyaw, bob_z, sway_yaw, leg_l, leg_r, s2 = eval_tactical_walk_legs(phase)
+            reset_pose()
+            key_arm_pose("Hips", f, world_deg=(-4.5, hroll, hyaw * 0.7), world_loc=(hx, 0.0, 0.0))
+            key_arm_pose("Thigh.L", f, world_deg=(leg_l[0], -3.5, 0.0))
+            key_arm_pose("Shin.L",  f, world_deg=(leg_l[1], +1.5, 0.0))
+            key_arm_pose("Foot.L",  f, world_deg=(leg_l[2], +1.5, 0.0))
+
+            key_arm_pose("Thigh.R", f, world_deg=(leg_r[0], +3.5, 0.0))
+            key_arm_pose("Shin.R",  f, world_deg=(leg_r[1], -1.5, 0.0))
+            key_arm_pose("Foot.R",  f, world_deg=(leg_r[2], -1.5, 0.0))
+
+            chest_yaw = -20.0 - hyaw * 0.7
+            pose_pistol_upper_body_and_hands(
+                frame=f,
+                gun_offset_from_r_shoulder=PISTOL_AIM_OFFSET + Vector((0.0, 0.0, bob_z * 1.0)),
+                gun_rot_deg=(0.8 * s2, -hroll * 0.3, sway_yaw * 0.8),
+                chest_deg=(-8.0, -hroll * 0.9, chest_yaw),
+                head_deg=(+4.5, +4.5 + hroll * 0.25, +20.0),
+            )
+            auto_ground_hips(f, 0.0)
+    build_action("pistol_walk", 24, anim_pistol_walk)
+
+    PISTOL_RECOIL_ENV = [
+        ( 0.000,  0.000,   0.0, 0.0,  0.0),
+        (-0.042, +0.028, +16.5, 1.5, +2.8),
+        (-0.036, +0.022, +13.0, 1.2, +2.1),
+        (-0.022, +0.012,  +7.2, 0.6, +1.1),
+        (-0.010, +0.004,  +2.8, 0.2, +0.4),
+        (-0.003, -0.001,  -1.0, 0.0, -0.2),
+        ( 0.000,  0.000,   0.0, 0.0,  0.0),
+        ( 0.000,  0.000,   0.0, 0.0,  0.0),
+        ( 0.000,  0.000,   0.0, 0.0,  0.0),
+        ( 0.000,  0.000,   0.0, 0.0,  0.0),
+        ( 0.000,  0.000,   0.0, 0.0,  0.0),
+    ]
+
+    # 12. PISTOL_FIRE (0..10 @ 24 FPS): disparo de revólver con retroceso marcado hacia arriba
+    def anim_pistol_fire(end_f: int):
+        for f in range(0, end_f + 1):
+            ky, kz, kp, kyw, cp = PISTOL_RECOIL_ENV[f]
+            reset_pose()
+            key_arm_pose("Hips", f, world_deg=(-4.0 + cp * 0.25, 0.0, -12.0), world_loc=(0.0, ky * 0.2, 0.0))
+            key_arm_pose("Thigh.L", f, world_deg=(+18.0, -5.0, +6.0))
+            key_arm_pose("Shin.L",  f, world_deg=(-24.0, +2.0,  0.0))
+            key_arm_pose("Foot.L",  f, world_deg=( +6.0, +3.0,  0.0))
+
+            key_arm_pose("Thigh.R", f, world_deg=(-14.0, +5.5, -8.0))
+            key_arm_pose("Shin.R",  f, world_deg=(-18.0, -2.0,  0.0))
+            key_arm_pose("Foot.R",  f, world_deg=(+32.0, -3.0,  0.0))
+
+            pose_pistol_upper_body_and_hands(
+                frame=f,
+                gun_offset_from_r_shoulder=PISTOL_AIM_OFFSET + Vector((0.0, ky, kz)),
+                gun_rot_deg=(kp, -kp * 0.14, kyw),
+                chest_deg=(-8.0 + cp, 0.0, -8.0 + kyw * 0.6),
+                head_deg=(+5.0 + cp * 0.3, +5.0, +20.0 - kyw * 0.4),
+            )
+            auto_ground_hips(f, 0.0)
+    build_action("pistol_fire", 10, anim_pistol_fire)
+
+    # 13. PISTOL_WALK_FIRE (0..24 @ 24 FPS): caminata táctica disparando revólver
+    def anim_pistol_walk_fire(end_f: int):
+        for f in range(0, end_f + 1):
+            phase = (f / float(end_f)) * math.tau
+            hx, hroll, hyaw, bob_z, sway_yaw, leg_l, leg_r, s2 = eval_tactical_walk_legs(phase)
+            ky, kz, kp, kyw, cp = PISTOL_RECOIL_ENV[f % 10]
+            reset_pose()
+            key_arm_pose("Hips", f, world_deg=(-4.5 + cp * 0.2, hroll, hyaw * 0.7), world_loc=(hx, ky * 0.2, 0.0))
+            key_arm_pose("Thigh.L", f, world_deg=(leg_l[0], -3.5, 0.0))
+            key_arm_pose("Shin.L",  f, world_deg=(leg_l[1], +1.5, 0.0))
+            key_arm_pose("Foot.L",  f, world_deg=(leg_l[2], +1.5, 0.0))
+
+            key_arm_pose("Thigh.R", f, world_deg=(leg_r[0], +3.5, 0.0))
+            key_arm_pose("Shin.R",  f, world_deg=(leg_r[1], -1.5, 0.0))
+            key_arm_pose("Foot.R",  f, world_deg=(leg_r[2], -1.5, 0.0))
+
+            chest_yaw = -20.0 - hyaw * 0.7
+            pose_pistol_upper_body_and_hands(
+                frame=f,
+                gun_offset_from_r_shoulder=PISTOL_AIM_OFFSET + Vector((0.0, ky * 0.9, bob_z + kz * 0.9)),
+                gun_rot_deg=(0.8 * s2 + kp * 0.9, -hroll * 0.3 - kp * 0.12, sway_yaw * 0.8 + kyw),
+                chest_deg=(-8.0 + cp * 0.8, -hroll * 0.9, chest_yaw + kyw * 0.6),
+                head_deg=(+4.5 + cp * 0.25, +4.5 + hroll * 0.25, +20.0 - kyw * 0.3),
+            )
+            auto_ground_hips(f, 0.0)
+    build_action("pistol_walk_fire", 24, anim_pistol_walk_fire)
+
+    # 14. PISTOL_RELOAD (0..40 @ 24 FPS = 1.67 s): recarga de tambor Colt Python (5 tiempos)
+    def anim_pistol_reload(end_f: int):
+        def sm(a: float, b: float, x: float) -> float:
+            if b <= a:
+                return 1.0 if x >= b else 0.0
+            u = max(0.0, min(1.0, (x - a) / (b - a)))
+            return u * u * (3.0 - 2.0 * u)
+
+        def lv(va: Vector, vb: Vector, k: float) -> Vector:
+            return va.lerp(vb, k)
+
+        def lt3(ta, tb, k: float):
+            return (ta[0] + (tb[0] - ta[0]) * k, ta[1] + (tb[1] - ta[1]) * k, ta[2] + (tb[2] - ta[2]) * k)
+
+        # Desplazamientos de PALMA izquierda (no punta de dedos!) hacia el costado izq del cilindro abierto
+        cyl_latch_local = Vector((-0.088, +0.028, +0.030))
+        cyl_feed_local  = Vector((-0.095, +0.036, +0.052))
+
+        gun_keys = [
+            (0,  Vector(( 0.000,  0.000,  0.000)), (  0.0,   0.0,   0.0), (-8.0,  0.0,  -8.0), ( +5.0, +5.0, +20.0)),
+            (7,  Vector((-0.025, -0.140, -0.095)), (+14.0, -24.0, +22.0), (-9.0, +1.0, -10.0), ( -6.0, +4.0, +18.0)),
+            (15, Vector((+0.030, -0.120, -0.090)), (+24.0, -14.0, +12.0), (-9.5, +1.5,  -9.0), ( -7.0, +4.0, +16.0)),
+            (23, Vector((-0.030, -0.145, -0.100)), (-10.0, -26.0, +24.0), (-9.0, +1.0, -10.0), ( -7.0, +4.0, +18.0)),
+            (31, Vector((-0.020, -0.110, -0.065)), ( +4.0, -10.0, +12.0), (-8.5,  0.0,  -9.0), ( -2.0, +4.5, +19.0)),
+            (40, Vector(( 0.000,  0.000,  0.000)), (  0.0,   0.0,   0.0), (-8.0,  0.0,  -8.0), ( +5.0, +5.0, +20.0)),
+        ]
+
+        def sample_gun(fv: float):
+            for idx in range(len(gun_keys) - 1):
+                f0, o0, r0, c0, h0 = gun_keys[idx]
+                f1, o1, r1, c1, h1 = gun_keys[idx + 1]
+                if f0 <= fv <= f1:
+                    k = sm(f0, f1, fv)
+                    return lv(o0, o1, k), lt3(r0, r1, k), lt3(c0, c1, k), lt3(h0, h1, k)
+            _, o, r, c, h = gun_keys[-1]
+            return o, r, c, h
+
+        for f in range(0, end_f + 1, 2):
+            reset_pose()
+            key_arm_pose("Hips", f, world_deg=(-4.0, 0.0, -12.0), world_loc=(0.0, 0.0, 0.0))
+            key_arm_pose("Thigh.L", f, world_deg=(+18.0, -5.0, +6.0))
+            key_arm_pose("Shin.L",  f, world_deg=(-24.0, +2.0,  0.0))
+            key_arm_pose("Foot.L",  f, world_deg=( +6.0, +3.0,  0.0))
+            key_arm_pose("Thigh.R", f, world_deg=(-14.0, +5.5, -8.0))
+            key_arm_pose("Shin.R",  f, world_deg=(-18.0, -2.0,  0.0))
+            key_arm_pose("Foot.R",  f, world_deg=(+32.0, -3.0,  0.0))
+
+            gd, gr, cd, hd = sample_gun(float(f))
+            key_arm_pose("Chest", f, world_deg=cd)
+            key_arm_pose("Head", f, world_deg=hd)
+            key_arm_pose("Clavicle.L", f, world_deg=(0.0, -3.0, +16.0))
+            key_arm_pose("Clavicle.R", f, world_deg=(0.0, +3.0, -12.0))
+            bpy.context.view_layer.update()
+
+            s_r = arm_obj.pose.bones["UpperArm.R"].head.copy()
+            s_l = arm_obj.pose.bones["UpperArm.L"].head.copy()
+            r_gun = Euler((math.radians(gr[0]), math.radians(gr[1]), math.radians(gr[2])), 'XYZ').to_matrix()
+            p_grip  = s_r + PISTOL_AIM_OFFSET + gd
+            p_supp  = p_grip + (r_gun @ PISTOL_SUPPORT_OFFSET)
+            p_latch = p_grip + (r_gun @ cyl_latch_local)
+            p_feed  = p_grip + (r_gun @ cyl_feed_local)
+            p_pouch = s_l + Vector((-0.03, +0.08, -0.40))
+
+            fwd_supp  = (r_gun @ Vector((+0.42, +0.86, +0.28))).normalized()
+            palm_supp = (r_gun @ Vector((+0.92, -0.18, +0.34))).normalized()
+            fwd_cyl   = (r_gun @ Vector((+0.78, +0.36, -0.50))).normalized()
+            palm_cyl  = (r_gun @ Vector((+0.40, -0.22, -0.89))).normalized()
+            fwd_pouch = Vector((+0.12, +0.32, -0.94)).normalized()
+            palm_pouch = Vector((+0.94, +0.18, +0.28)).normalized()
+
+            l_pole = Vector((-0.62, -0.18, -0.76))
+            l_curl = 68.0
+            if f <= 7:
+                k = sm(0.0, 7.0, f)
+                p_left = lv(p_supp, p_latch, k)
+                l_fwd = lv(fwd_supp, fwd_cyl, k).normalized()
+                l_palm = lv(palm_supp, palm_cyl, k).normalized()
+                l_curl = 58.0
+            elif f <= 15:
+                k = sm(7.0, 15.0, f)
+                p_left = lv(p_latch, p_pouch, k)
+                l_fwd = lv(fwd_cyl, fwd_pouch, k).normalized()
+                l_palm = lv(palm_cyl, palm_pouch, k).normalized()
+                l_pole = Vector((-0.78, -0.34, -0.52))
+                l_curl = 42.0
+            elif f <= 23:
+                k = sm(15.0, 23.0, f)
+                p_left = lv(p_pouch, p_feed, k)
+                l_fwd = lv(fwd_pouch, fwd_cyl, k).normalized()
+                l_palm = lv(palm_pouch, palm_cyl, k).normalized()
+                l_pole = Vector((-0.66, -0.20, -0.72))
+                l_curl = 68.0
+            elif f <= 31:
+                k = sm(23.0, 31.0, f)
+                p_left = lv(p_feed, p_latch, k)
+                l_fwd = fwd_cyl
+                l_palm = palm_cyl
+                l_curl = 60.0
+            else:
+                k = sm(31.0, 40.0, f)
+                p_left = lv(p_latch, p_supp, k)
+                l_fwd = lv(fwd_cyl, fwd_supp, k).normalized()
+                l_palm = lv(palm_cyl, palm_supp, k).normalized()
+                l_curl = 68.0
+
+            pose_pistol_upper_body_and_hands(
+                frame=f,
+                gun_offset_from_r_shoulder=PISTOL_AIM_OFFSET + gd,
+                gun_rot_deg=gr,
+                chest_deg=cd,
+                head_deg=hd,
+                left_target_world=p_left,
+                left_pole_hint=l_pole,
+                left_hand_fwd_world=l_fwd,
+                left_palm_normal_world=l_palm,
+                left_curl_deg=l_curl,
+            )
+            auto_ground_hips(f, 0.0)
+    build_action("pistol_reload", 40, anim_pistol_reload)
 
 
 def main():

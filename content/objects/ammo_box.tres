@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://content/consumable_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+id = "core/ammo_box"
+display_name = "Munición"
+consumable_type = "ammo"
+ammo_mags = 2
+use_cooldown = 0.8
+use_label = "Recargar reserva (+2 mags)"

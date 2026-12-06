@@ -1,0 +1,8 @@
+--- GLB HIERARCHY ---
+- sedan_modular (Node3D) Pos: (0.0, 0.0, 0.0) Rot: (0.0, 0.0, 0.0)
+  - Part_Hood (MeshInstance3D) Pos: (0.0, 0.88938, -1.20042) Rot: (0.0, 0.0, 0.0)
+  - Part_Wheel_FL (MeshInstance3D) Pos: (-0.67392, 0.29565, -1.61514) Rot: (0.0, 0.0, 0.0)
+  - Part_Wheel_FR (MeshInstance3D) Pos: (0.67392, 0.29565, -1.61514) Rot: (0.0, 0.0, 0.0)
+  - Part_Wheel_RL (MeshInstance3D) Pos: (-0.6804, 0.29565, 0.99063) Rot: (0.0, 0.0, 0.0)
+  - Part_Wheel_RR (MeshInstance3D) Pos: (0.6804, 0.29565, 0.99063) Rot: (0.0, 0.0, 0.0)
+  - Chassis (MeshInstance3D) Pos: (0.0, 0.0, 0.0) Rot: (0.0, 0.0, 0.0)

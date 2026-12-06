@@ -7,6 +7,7 @@ class_name HeldItemView
 
 const HELD_OFFSET := Vector3(0.35, -0.3, -0.6)
 const HELD_SCALE := 0.4
+const ConsumableConfigScript = preload("res://content/consumable_config.gd")
 
 var _current_model: Node3D = null
 var _current_definition: ObjectDefinition = null
@@ -34,7 +35,7 @@ func _rebuild(definition: ObjectDefinition) -> void:
 		_current_model.queue_free()
 		_current_model = null
 	_current_definition = definition
-	if definition == null:
+	if definition == null or definition is WeaponConfig or definition is ConsumableConfigScript:
 		return
 
 	var model := ContentLoader.load_model_for_definition(definition)

@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="WeaponConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://content/weapon_config.gd" id="1_weapon"]
+
+[resource]
+script = ExtResource("1_weapon")
+id = "core/python_revolver"
+display_name = "Pistola Python"
+model_path = "res://assets/guns/OldDacuiriGuns/python.glb"
+model_scale = 1.0
+icon_path = ""
+weapon_type = "pistol"
+is_automatic = false
+select_fire = false
+is_suppressed = false
+noise_level = 0.96
+damage = 42.0
+ammo_caliber = "357mag"
+clip_size = 6
+starting_reserve_mags = 5
+max_reserve_ammo = 72
+fire_cooldown = 0.42
+range_meters = 240.0
+reload_duration = 1.25
+reload_empty_duration = 1.95
+movement_speed_mult = 1.0
+grip_offset = Vector3(0, 0, 0)
+grip_rotation_deg = Vector3(0, 0, 0)
+muzzle_velocity = 440.0
+gravity_scale = 1.0
+drag_coeff = 0.00054
+dropoff_start_m = 28.0
+dropoff_end_m = 110.0
+min_damage_ratio = 0.58
+headshot_multiplier = 2.4
+penetration_power = 0.52
+pellets = 1
+recoil_pitch_deg = 3.4
+recoil_yaw_deg = 0.6
+recoil_recovery_speed = 8.2
+hip_spread_deg = 1.9
+ads_spread_deg = 0.22
+move_spread_deg = 1.25
+bloom_per_shot_deg = 0.5
+bloom_max_deg = 3.4
+bloom_decay_per_sec = 5.0
+ads_fov = 56.0
+ads_offset = Vector3(0, 0, 0)

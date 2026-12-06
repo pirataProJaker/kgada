@@ -3,6 +3,7 @@ use godot::prelude::*;
 mod mob_ai;
 mod terrain;
 mod zombie_population;
+pub mod ballistics;
 pub mod botanical;
 pub mod roads;
 pub mod construction;

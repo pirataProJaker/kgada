@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="WeaponConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://content/weapon_config.gd" id="1_weapon"]
+
+[resource]
+script = ExtResource("1_weapon")
+id = "core/m16_rifle"
+display_name = "Rifle M16"
+model_path = "res://assets/guns/OldDacuiriGuns/m16.glb"
+model_scale = 1.0
+icon_path = ""
+weapon_type = "rifle"
+is_automatic = true
+select_fire = true
+is_suppressed = false
+noise_level = 0.95
+damage = 29.0
+ammo_caliber = "5.56x45"
+clip_size = 30
+starting_reserve_mags = 4
+max_reserve_ammo = 210
+fire_cooldown = 0.095
+range_meters = 460.0
+reload_duration = 1.75
+reload_empty_duration = 2.2
+movement_speed_mult = 0.94
+grip_offset = Vector3(0, 0, 0)
+grip_rotation_deg = Vector3(0, 0, 0)
+muzzle_velocity = 930.0
+gravity_scale = 0.95
+drag_coeff = 0.00035
+dropoff_start_m = 45.0
+dropoff_end_m = 195.0
+min_damage_ratio = 0.58
+headshot_multiplier = 2.0
+penetration_power = 0.62
+pellets = 1
+recoil_pitch_deg = 1.28
+recoil_yaw_deg = 0.44
+recoil_recovery_speed = 11.0
+hip_spread_deg = 2.3
+ads_spread_deg = 0.18
+move_spread_deg = 1.55
+bloom_per_shot_deg = 0.24
+bloom_max_deg = 3.2
+bloom_decay_per_sec = 6.0
+ads_fov = 52.0
+ads_offset = Vector3(0, 0, 0)

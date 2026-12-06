@@ -28,6 +28,7 @@ Hud="*res://ui/hud.tscn"
 FpsOverlay="*res://ui/fps_overlay.tscn"
 ChunkProfiler="*res://autoload/chunk_profiler.gd"
 BuildingManager="*res://autoload/building_manager.gd"
+BallisticsManager="*res://autoload/ballistics_manager.gd"
 
 [display]
 

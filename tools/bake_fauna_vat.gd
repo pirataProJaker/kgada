@@ -90,6 +90,17 @@ const SPECIES_CONFIGS := {
 			{"name": "glide", "fps": 14.0, "loop": true},
 		],
 	},
+	"owl": {
+		"glb": "res://assets/fauna/owl/psx_owl.glb",
+		"albedo": "res://assets/fauna/owl/psx_owl_albedo.png",
+		"out": "res://assets/fauna/owl/owl_species.res",
+		"display_name": "Búho PSX",
+		"vocal": "hoot",
+		"extra_anims": [
+			{"name": "fly",   "fps": 24.0, "loop": true},
+			{"name": "glide", "fps": 14.0, "loop": true},
+		],
+	},
 }
 
 

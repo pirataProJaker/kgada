@@ -8,7 +8,7 @@ extends CanvasLayer
 ## - Comandos integrados: /help, /give, /summon, /tp, /time, /kill, /clear.
 
 const MESSAGE_LIFETIME := 7.0
-const COMMANDS := ["help", "give", "summon", "tp", "time", "kill", "clear", "locate"]
+const COMMANDS := ["help", "give", "summon", "tp", "time", "kill", "clear", "locate", "heal", "armor", "helmet", "ammo", "team", "dummy", "respawn"]
 
 @onready var panel: Control = $Panel
 @onready var log_background: ColorRect = $Panel/LogBackground
@@ -231,6 +231,20 @@ func _run_command(command_text: String) -> void:
 			_cmd_clear(args)
 		"locate":
 			_cmd_locate(args)
+		"heal", "curar":
+			_cmd_heal(args)
+		"armor", "chaleco":
+			_cmd_armor(args)
+		"helmet", "casco":
+			_cmd_helmet(args)
+		"ammo", "municion":
+			_cmd_ammo(args)
+		"team", "equipo":
+			_cmd_team(args)
+		"dummy", "bot":
+			_cmd_dummy(args)
+		"respawn":
+			_cmd_respawn(args)
 		_:
 			_log("[color=orange]Comando desconocido: /%s. Escribe [color=#ffee55]/help[/color] para ver la lista.[/color]" % command_name)
 
@@ -240,7 +254,9 @@ func _cmd_help(_args: PackedStringArray) -> void:
 	_log("[color=white][color=#ffee55]/help[/color] - Muestra esta lista de ayuda[/color]")
 	_log("[color=white][color=#ffee55]/give <objeto|egg:entidad> [cantidad][/color] - Agrega objetos al inventario[/color]")
 	_log("[color=white][color=#ffee55]/summon <perro|gato|zombi> [cantidad][/color] - Invoca una entidad[/color]")
-	_log("[color=white][color=#ffee55]/tp <x> <z>  o  /tp <x> <y> <z>[/color] - Teletransporte de posición[/color]")
+	_log("[color=white][color=#ffee55]/tp <x> <z> | /tp <A..G|alpha|bravo>[/color] - Teletransporte de posición o bandera[/color]")
+	_log("[color=white][color=#ffee55]/heal [cant][/color] · [color=#ffee55]/armor [cant][/color] · [color=#ffee55]/helmet [cant][/color] · [color=#ffee55]/ammo [mags][/color] - Pruebas de combate[/color]")
+	_log("[color=white][color=#ffee55]/team <1|2|0>[/color] · [color=#ffee55]/dummy [equipo] [arma][/color] · [color=#ffee55]/respawn[/color] - Equipo y soldado 3P de prueba[/color]")
 	_log("[color=white][color=#ffee55]/locate city[/color] - Localiza y te teletransporta a la ciudad más cercana[/color]")
 	_log("[color=white][color=#ffee55]/time <day|noon|sunset|night|sunrise>[/color] - Cambia la hora del día[/color]")
 	_log("[color=white][color=#ffee55]/kill[/color] - Reaparece en el punto de spawn inicial[/color]")
@@ -447,8 +463,8 @@ func _cmd_summon(args: PackedStringArray) -> void:
 
 
 func _cmd_tp(args: PackedStringArray) -> void:
-	if args.size() < 2:
-		_log("[color=orange]Uso: /tp <x> <z>  o  /tp <x> <y> <z>[/color]")
+	if args.is_empty():
+		_log("[color=orange]Uso: /tp <x> <z> | /tp <x> <y> <z> | /tp <A..G|alpha|bravo>[/color]")
 		return
 
 	var players := get_tree().get_nodes_in_group("local_player")
@@ -457,6 +473,21 @@ func _cmd_tp(args: PackedStringArray) -> void:
 		return
 
 	var player: Node3D = players[0]
+
+	# Atajo de mapa SectorForge: /tp A..G, /tp alpha, /tp bravo
+	if args.size() == 1:
+		var match_node := get_tree().get_first_node_in_group("sector_match")
+		if match_node != null and match_node.has_method("resolve_named_point"):
+			var pt: Variant = match_node.call("resolve_named_point", args[0])
+			if pt is Vector3 and (pt as Vector3).is_finite():
+				var dest: Vector3 = pt as Vector3
+				player.global_position = dest
+				if player is CharacterBody3D:
+					(player as CharacterBody3D).velocity = Vector3.ZERO
+				_log("[color=cyan]Teletransportado a '%s' (%.1f, %.1f, %.1f).[/color]" % [args[0].to_upper(), dest.x, dest.y, dest.z])
+				return
+		_log("[color=orange]Uso: /tp <x> <z> | /tp <x> <y> <z> | /tp <A..G|alpha|bravo>[/color]")
+		return
 	var target_x: float = float(args[0])
 	var target_y: float = 0.0
 	var target_z: float = 0.0
@@ -513,6 +544,132 @@ func _cmd_time(args: PackedStringArray) -> void:
 				_log("[color=yellow]Hora establecida a %.2f.[/color]" % t)
 			else:
 				_log("[color=orange]Opciones válidas: day, noon, sunset, night, sunrise o valor entre 0.0 y 1.0[/color]")
+
+
+func _get_local_player_node() -> Node:
+	var ps := get_tree().get_nodes_in_group("local_player")
+	return ps[0] if not ps.is_empty() else null
+
+
+func _cmd_heal(args: PackedStringArray) -> void:
+	var p := _get_local_player_node()
+	if p == null:
+		_log("[color=red]No hay jugador local activo.[/color]")
+		return
+	var stats := p.get_node_or_null("PlayerStats") as PlayerStats
+	if stats == null:
+		return
+	var amt := float(args[0]) if (not args.is_empty() and args[0].is_valid_float()) else 100.0
+	stats.heal(amt)
+	stats.stop_bleeding()
+	stats.leg_slow_timer = 0.0
+	_log("[color=#66ee88]Salud: %d / %d HP (sin sangrado).[/color]" % [int(round(stats.health)), int(round(stats.max_health))])
+
+
+func _cmd_armor(args: PackedStringArray) -> void:
+	var p := _get_local_player_node()
+	if p == null:
+		_log("[color=red]No hay jugador local activo.[/color]")
+		return
+	var stats := p.get_node_or_null("PlayerStats") as PlayerStats
+	if stats == null:
+		return
+	var amt := float(args[0]) if (not args.is_empty() and args[0].is_valid_float()) else PlayerStats.MAX_ARMOR
+	stats.equip_armor(clampf(amt, 0.0, PlayerStats.MAX_ARMOR))
+	_log("[color=#66ccff]Chaleco equipado: %d / %d ARM.[/color]" % [int(round(stats.armor)), int(PlayerStats.MAX_ARMOR)])
+
+
+func _cmd_helmet(args: PackedStringArray) -> void:
+	var p := _get_local_player_node()
+	if p == null:
+		_log("[color=red]No hay jugador local activo.[/color]")
+		return
+	var stats := p.get_node_or_null("PlayerStats") as PlayerStats
+	if stats == null:
+		return
+	var amt := float(args[0]) if (not args.is_empty() and args[0].is_valid_float()) else PlayerStats.MAX_HELMET
+	stats.equip_helmet(clampf(amt, 0.0, PlayerStats.MAX_HELMET))
+	_log("[color=#66ccff]Casco equipado: %d / %d CAS.[/color]" % [int(round(stats.helmet)), int(PlayerStats.MAX_HELMET)])
+
+
+func _cmd_ammo(args: PackedStringArray) -> void:
+	var p := _get_local_player_node()
+	if p == null:
+		_log("[color=red]No hay jugador local activo.[/color]")
+		return
+	var wc := p.get_node_or_null("WeaponController")
+	if wc == null:
+		return
+	if args.is_empty():
+		wc.call("refill_all_ammo")
+		_log("[color=#ffee77]Munición de todas las armas recargada al máximo inicial.[/color]")
+		return
+	var mags := maxi(1, int(args[0])) if args[0].is_valid_int() else 2
+	var eq = wc.call("get_equipped_weapon")
+	if eq is WeaponConfig:
+		var w := eq as WeaponConfig
+		var added: int = int(wc.call("add_ammo", w.ammo_caliber, w.clip_size * mags))
+		_log("[color=#ffee77]+%d balas (%s) añadidas.[/color]" % [added, w.ammo_caliber])
+	else:
+		wc.call("refill_all_ammo")
+		_log("[color=#ffee77]Reserva recargada.[/color]")
+
+
+func _cmd_team(args: PackedStringArray) -> void:
+	var p := _get_local_player_node()
+	if p == null or args.is_empty():
+		_log("[color=orange]Uso: /team <1|2|0|alfa|bravo>[/color]")
+		return
+	var raw := args[0].to_lower()
+	var tid := 0
+	if raw == "1" or raw == "alfa" or raw == "alpha":
+		tid = 1
+	elif raw == "2" or raw == "bravo":
+		tid = 2
+	elif raw.is_valid_int():
+		tid = clampi(raw.to_int(), 0, 2)
+	p.call("set_team_id", tid)
+	var match_node := get_tree().get_first_node_in_group("sector_match")
+	if match_node != null and match_node.has_method("on_player_team_changed"):
+		match_node.call("on_player_team_changed", p, tid)
+	var tname := "Alfa (Azul)" if tid == 1 else ("Bravo (Rojo)" if tid == 2 else "Libre (FFA)")
+	_log("[color=cyan]Equipo cambiado a %s.[/color]" % tname)
+
+
+func _cmd_dummy(args: PackedStringArray) -> void:
+	var match_node := get_tree().get_first_node_in_group("sector_match")
+	if match_node != null and match_node.has_method("spawn_dummy_player"):
+		var team_id := 2
+		var weapon_q := "ak47"
+		if args.size() >= 1:
+			var a0 := args[0].to_lower()
+			if a0 == "1" or a0 == "alfa" or a0 == "alpha":
+				team_id = 1
+			elif a0 == "2" or a0 == "bravo":
+				team_id = 2
+			elif a0 == "0" or a0 == "ffa":
+				team_id = 0
+			else:
+				weapon_q = a0
+		if args.size() >= 2:
+			weapon_q = args[1]
+		var dummy: Node = match_node.call("spawn_dummy_player", team_id, weapon_q)
+		if dummy != null:
+			_log("[color=#66ee88]Soldado 3P de prueba invocado (equipo %d, arma %s).[/color]" % [team_id, weapon_q])
+		return
+	_log("[color=orange]/dummy está disponible dentro de una partida SectorForge (Multijugador → prueba).[/color]")
+
+
+func _cmd_respawn(_args: PackedStringArray) -> void:
+	var p := _get_local_player_node()
+	if p == null:
+		return
+	var match_node := get_tree().get_first_node_in_group("sector_match")
+	if match_node != null and match_node.has_method("respawn_player"):
+		match_node.call("respawn_player", p)
+	elif p.has_method("respawn"):
+		p.call("respawn")
+	_log("[color=cyan]Reaparecido.[/color]")
 
 
 func _get_terrain_height_at(wx: float, wz: float) -> float:
@@ -632,6 +789,22 @@ func _update_suggestions(text: String) -> void:
 			var locate_options := ["city"]
 			var matches: Array = []
 			for opt in locate_options:
+				if partial.is_empty() or opt.begins_with(partial_lower):
+					matches.append(opt)
+			_show_suggestions(matches)
+
+		"tp", "teleport":
+			var tp_opts := ["A", "B", "C", "D", "E", "F", "G", "alpha", "bravo"]
+			var matches: Array = []
+			for opt in tp_opts:
+				if partial.is_empty() or opt.to_lower().begins_with(partial_lower):
+					matches.append(opt)
+			_show_suggestions(matches)
+
+		"team":
+			var t_opts := ["alfa", "bravo", "0"]
+			var matches: Array = []
+			for opt in t_opts:
 				if partial.is_empty() or opt.begins_with(partial_lower):
 					matches.append(opt)
 			_show_suggestions(matches)

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://content/consumable_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+id = "core/bandage"
+display_name = "Vendaje"
+consumable_type = "heal"
+heal_amount = 18.0
+stops_bleeding = true
+clears_leg_slow = false
+use_cooldown = 0.85
+use_label = "Aplicar vendaje"
