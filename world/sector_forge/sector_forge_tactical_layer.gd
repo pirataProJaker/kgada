@@ -40,6 +40,7 @@ static func apply(map: SectorForgeMap, bp: SectorForgeBlueprint, hf: SectorForge
 	map.custom_layers_root.add_child(engine)
 
 	var builder: ObjectBuilder = engine.get_builder()
+	LadderRegistry.clear()
 
 	# 1. Puentes auto-calculados de orilla a orilla (`from` -> `to`)
 	for raw in _arr(tac.get("bridges")):
@@ -215,6 +216,18 @@ static func apply(map: SectorForgeMap, bp: SectorForgeBlueprint, hf: SectorForge
 	map.set_meta("supply_station_count", station_count)
 
 	engine.commit()
+
+	# Zonas de trepado para escaleras de mano (torres de vigilancia, azoteas, torres de agua)
+	var ladder_idx := 0
+	for lz in LadderRegistry.zones:
+		var zone: LadderZone = LadderZone.new()
+		zone.name = "LadderZone_%d" % ladder_idx
+		zone.zone_size = lz["size"]
+		zone.transform = lz["transform"]
+		map.gameplay_root.add_child(zone)
+		ladder_idx += 1
+	map.set_meta("ladder_zone_count", ladder_idx)
+	LadderRegistry.clear()
 
 	# Optimización extra en modo patata: desactivar sombras proyectadas en las mallas instanciadas
 	if bp.potato_mode:

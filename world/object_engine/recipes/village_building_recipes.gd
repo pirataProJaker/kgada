@@ -165,18 +165,18 @@ static func build_house(builder: Variant, base_t: Transform3D, params: Dictionar
 					false
 				)
 
-		# Muro divisor interior con vano amplio para combate CQB en planta baja
+		# Muro divisor interior en eje X (z = 0) con vano amplio en el centro para combate CQB sin bloquear puertas
 		if interior_wall and fl == 0:
-			var part_span := depth - wt * 2.0 - 0.08
-			var gap_w := minf(2.0, part_span * 0.42)
+			var part_span := width - wt * 2.0 - 0.08
+			var gap_w := minf(2.2, part_span * 0.42)
 			var seg_w := (part_span - gap_w) * 0.5
 			if seg_w > 0.7:
-				for sz: float in [-1.0, 1.0]:
+				for sx: float in [-1.0, 1.0]:
 					builder.add_box(
-						base_t * Transform3D(Basis.IDENTITY, Vector3(0.0, y0 + eff_h * 0.5, sz * (gap_w * 0.5 + seg_w * 0.5))),
-						Vector3(0.18, eff_h, seg_w),
+						base_t * Transform3D(Basis.IDENTITY, Vector3(sx * (gap_w * 0.5 + seg_w * 0.5), y0 + eff_h * 0.5, 0.0)),
+						Vector3(seg_w, eff_h, 0.18),
 						wall_tex,
-						Rect2(0.0, 0.0, maxf(1.0, round(seg_w / 2.2)), 1.0),
+						Rect2(0.0, 0.0, maxf(1.0, seg_w / 2.2), maxf(1.0, eff_h / 2.5)),
 						0.88,
 						0.02,
 						has_col
@@ -184,9 +184,9 @@ static func build_house(builder: Variant, base_t: Transform3D, params: Dictionar
 				var lintel_h := maxf(eff_h - 2.30, 0.30)
 				builder.add_box(
 					base_t * Transform3D(Basis.IDENTITY, Vector3(0.0, y0 + eff_h - lintel_h * 0.5, 0.0)),
-					Vector3(0.18, lintel_h, gap_w),
+					Vector3(gap_w, lintel_h, 0.18),
 					wall_tex,
-					Rect2(0.0, 0.0, 1.0, 1.0),
+					Rect2(0.0, 0.0, maxf(1.0, gap_w / 2.2), maxf(1.0, lintel_h / 2.5)),
 					0.88,
 					0.02,
 					false
@@ -270,9 +270,10 @@ static func build_house(builder: Variant, base_t: Transform3D, params: Dictionar
 			# Rampa / escalera de z_start a z_land (de -hd..-(land_len/2) en fl_i par, invertida en impar)
 			var dir_z := -1.0 if (fl_i % 2 == 0) else 1.0
 			var z_land := dir_z * (land_len * 0.5)
-			var run_len := maxf(hd - land_len * 0.5 + 0.8, 3.0)
-			var z_bot := z_land + dir_z * run_len
 			var rise := fy1 - fy0
+			# Pendiente máxima ~37° (floor_max_angle del jugador = 45°): garantiza que la rampa sea caminable
+			var run_len := maxf(maxf(hd - land_len * 0.5 + 0.8, 3.0), rise * 1.34)
+			var z_bot := z_land + dir_z * run_len
 			var steps := maxi(6, int(round(rise / 0.26)))
 			# Colisión inclinada suave para subir corriendo sin trabarse en peldaños
 			_add_beam_between(
@@ -343,6 +344,7 @@ static func build_house(builder: Variant, base_t: Transform3D, params: Dictionar
 			# Escalera metálica vertical trasera desplazada junto a una esquina sólida
 			var lad_z := -hd - 0.20
 			var lad_h := top_y + roof_t + 0.9
+			LadderRegistry.add(base_t, Vector3(lad_x, (top_y + roof_t - 0.05) * 0.5, lad_z - 0.55), Vector3(0.95, top_y + roof_t - 0.05, 1.0))
 			for side_x: float in [-0.26, 0.26]:
 				builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(lad_x + side_x, lad_h * 0.5, lad_z)), Vector3(0.06, lad_h, 0.06), TEX_STEEL, Rect2(0, 0, 1, 4), 0.5, 0.6, false)
 			var rungs := maxi(6, int(round((top_y + roof_t) / 0.40)))
@@ -494,7 +496,7 @@ static func _build_wall_face(
 						wall_t * Transform3D(Basis.IDENTITY, Vector3(cx + s * (ow * 0.5 + jamb_w * 0.5), wall_h * 0.5, 0.0)),
 						Vector3(jamb_w, wall_h, wt),
 						wall_tex,
-						Rect2(0.0, 0.0, maxf(1.0, round(jamb_w / 1.8)), 1.0),
+						_tile(jamb_w, wall_h),
 						0.88,
 						0.02,
 						has_col
@@ -505,7 +507,7 @@ static func _build_wall_face(
 					wall_t * Transform3D(Basis.IDENTITY, Vector3(cx, oh + top_h * 0.5, 0.0)),
 					Vector3(ow, top_h, wt),
 					wall_tex,
-					Rect2(0.0, 0.0, 1.0, 1.0),
+					_tile(ow, top_h),
 					0.88,
 					0.02,
 					has_col
@@ -522,15 +524,14 @@ static func _build_wall_face(
 			var win_h := clampf(wall_h - sill_h - 0.52, 0.90, 1.24)
 			var head_h := maxf(wall_h - sill_h - win_h, 0.24)
 			var pier_w := (bay_w - win_w) * 0.5
-			var uv_x := maxf(1.0, round(bay_w / 2.2))
 
 			# Antepecho inferior
-			builder.add_box(wall_t * Transform3D(Basis.IDENTITY, Vector3(cx, sill_h * 0.5, 0.0)), Vector3(bay_w, sill_h, wt), wall_tex, Rect2(0, 0, uv_x, 1), 0.88, 0.02, has_col)
+			builder.add_box(wall_t * Transform3D(Basis.IDENTITY, Vector3(cx, sill_h * 0.5, 0.0)), Vector3(bay_w, sill_h, wt), wall_tex, _tile(bay_w, sill_h), 0.88, 0.02, has_col)
 			# Dintel superior
-			builder.add_box(wall_t * Transform3D(Basis.IDENTITY, Vector3(cx, sill_h + win_h + head_h * 0.5, 0.0)), Vector3(bay_w, head_h, wt), wall_tex, Rect2(0, 0, uv_x, 1), 0.88, 0.02, has_col)
+			builder.add_box(wall_t * Transform3D(Basis.IDENTITY, Vector3(cx, sill_h + win_h + head_h * 0.5, 0.0)), Vector3(bay_w, head_h, wt), wall_tex, _tile(bay_w, head_h), 0.88, 0.02, has_col)
 			# Pilares laterales de la ventana
 			for s: float in [-1.0, 1.0]:
-				builder.add_box(wall_t * Transform3D(Basis.IDENTITY, Vector3(cx + s * (win_w * 0.5 + pier_w * 0.5), sill_h + win_h * 0.5, 0.0)), Vector3(pier_w, win_h, wt), wall_tex, Rect2(0, 0, 1, 1), 0.88, 0.02, has_col)
+				builder.add_box(wall_t * Transform3D(Basis.IDENTITY, Vector3(cx + s * (win_w * 0.5 + pier_w * 0.5), sill_h + win_h * 0.5, 0.0)), Vector3(pier_w, win_h, wt), wall_tex, _tile(pier_w, win_h), 0.88, 0.02, has_col)
 
 			# Alféizar y dintel de madera + contraventanas opcionales
 			builder.add_box(wall_t * Transform3D(Basis.IDENTITY, Vector3(cx, sill_h + 0.04, 0.04)), Vector3(win_w + 0.26, 0.09, wt + 0.16), TEX_WOOD_DARK, Rect2(0, 0, 1, 1), 0.78, 0.04, false)
@@ -549,7 +550,13 @@ static func _build_wall_face(
 					)
 		else:
 			# Paño ciego sólido
-			builder.add_box(wall_t * Transform3D(Basis.IDENTITY, Vector3(cx, wall_h * 0.5, 0.0)), Vector3(bay_w, wall_h, wt), wall_tex, Rect2(0, 0, 1, 1), 0.88, 0.02, has_col)
+			builder.add_box(wall_t * Transform3D(Basis.IDENTITY, Vector3(cx, wall_h * 0.5, 0.0)), Vector3(bay_w, wall_h, wt), wall_tex, _tile(bay_w, wall_h), 0.88, 0.02, has_col)
+
+
+# Repetición UV uniforme (~2.2 m por tile) para que la textura nunca se estire.
+# IMPORTANTE: el shader trata cualquier tamaño UV < 1 como sub-región de atlas, por eso el mínimo es 1.
+static func _tile(w: float, h: float, size: float = 2.2) -> Rect2:
+	return Rect2(0.0, 0.0, maxf(1.0, round(w / size)), maxf(1.0, round(h / size)))
 
 
 # =============================================================================
@@ -626,12 +633,12 @@ static func build_water_tower(builder: Variant, base_t: Transform3D, params: Dic
 			for sz: float in [-1.0, 1.0]:
 				_add_beam_between(builder, base_t, Vector3(sx * hw0, y0, sz * hw0), Vector3(sx * hw1, y1, sz * hw1), 0.24, 0.24, TEX_STEEL, 0.55, 0.58, has_col)
 		for s: float in [-1.0, 1.0]:
-			_add_beam_between(builder, base_t, Vector3(-hw1, y1, s * hw1), Vector3(hw1, y1, s * hw1), 0.14, 0.14, TEX_STEEL, 0.55, 0.58, false)
-			_add_beam_between(builder, base_t, Vector3(s * hw1, y1, -hw1), Vector3(s * hw1, y1, hw1), 0.14, 0.14, TEX_STEEL, 0.55, 0.58, false)
-			_add_beam_between(builder, base_t, Vector3(-hw0, y0, s * hw0), Vector3(hw1, y1, s * hw1), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, false)
-			_add_beam_between(builder, base_t, Vector3(hw0, y0, s * hw0), Vector3(-hw1, y1, s * hw1), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, false)
-			_add_beam_between(builder, base_t, Vector3(s * hw0, y0, -hw0), Vector3(s * hw1, y1, hw1), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, false)
-			_add_beam_between(builder, base_t, Vector3(s * hw0, y0, hw0), Vector3(s * hw1, y1, -hw1), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, false)
+			_add_beam_between(builder, base_t, Vector3(-hw1, y1, s * hw1), Vector3(hw1, y1, s * hw1), 0.14, 0.14, TEX_STEEL, 0.55, 0.58, has_col)
+			_add_beam_between(builder, base_t, Vector3(s * hw1, y1, -hw1), Vector3(s * hw1, y1, hw1), 0.14, 0.14, TEX_STEEL, 0.55, 0.58, has_col)
+			_add_beam_between(builder, base_t, Vector3(-hw0, y0, s * hw0), Vector3(hw1, y1, s * hw1), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, has_col)
+			_add_beam_between(builder, base_t, Vector3(hw0, y0, s * hw0), Vector3(-hw1, y1, s * hw1), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, has_col)
+			_add_beam_between(builder, base_t, Vector3(s * hw0, y0, -hw0), Vector3(s * hw1, y1, hw1), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, has_col)
+			_add_beam_between(builder, base_t, Vector3(s * hw0, y0, hw0), Vector3(s * hw1, y1, -hw1), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, has_col)
 
 	# Pasarela circular con barandal (12 postes equidistantes)
 	var deck_r := tank_r + 0.85
@@ -660,15 +667,18 @@ static func build_water_tower(builder: Variant, base_t: Transform3D, params: Dic
 	builder.add_cylinder(base_t * Transform3D(Basis.IDENTITY, Vector3(0.0, lid_y + 0.88, 0.0)), tank_r * 0.34, 0.32, TEX_ROOF_SLATE, Rect2(0, 0, 1, 1), 0.78, 0.15, false)
 	builder.add_cylinder(base_t * Transform3D(Basis.IDENTITY, Vector3(0.0, lid_y + 1.40, 0.0)), 0.14, 0.75, TEX_STEEL, Rect2(0, 0, 1, 1), 0.5, 0.6, false)
 
-	# Escalera vertical de mantenimiento hasta la pasarela
-	var lz := base_w * 0.5 + 0.15
-	var lz_top := top_w * 0.5 + 0.15
+	# Escalera vertical de mantenimiento hasta la pasarela (fuera del borde, con 3 ménsulas a las patas)
+	var lz := deck_r + 0.45
 	for sx: float in [-0.24, 0.24]:
-		_add_beam_between(builder, base_t, Vector3(sx, 0.0, lz), Vector3(sx, leg_h + 0.3, lz_top), 0.06, 0.06, TEX_STEEL, 0.5, 0.6, false)
+		builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(sx, (leg_h + 0.3) * 0.5, lz)), Vector3(0.06, leg_h + 0.3, 0.06), TEX_STEEL, Rect2(0, 0, 1, maxf(1.0, round(leg_h / 2.0))), 0.5, 0.6, false)
+		for k: float in [0.2, 0.5, 0.8]:
+			var hwk := lerpf(base_w, top_w, k) * 0.5
+			_add_beam_between(builder, base_t, Vector3(sx, leg_h * k, hwk), Vector3(sx, leg_h * k, lz), 0.06, 0.06, TEX_STEEL, 0.5, 0.6, false)
 	var rungs := maxi(8, int(round(leg_h / 0.42)))
 	for ri: int in range(1, rungs):
 		var u := float(ri) / float(rungs)
-		builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(0.0, u * leg_h, lerpf(lz, lz_top, u))), Vector3(0.48, 0.04, 0.04), TEX_STEEL, Rect2(0, 0, 1, 1), 0.5, 0.6, false)
+		builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(0.0, u * leg_h, lz)), Vector3(0.48, 0.04, 0.04), TEX_STEEL, Rect2(0, 0, 1, 1), 0.5, 0.6, false)
+	LadderRegistry.add(base_t, Vector3(0.0, (leg_h + 0.23) * 0.5, lz + 0.45), Vector3(1.0, leg_h + 0.23, 1.0))
 
 
 static func _add_beam_between(

@@ -248,17 +248,17 @@ static func build_bridge(builder: Variant, base_t: Transform3D, params: Dictiona
 				var z1 := z0 + bay_len
 				if bi == 0:
 					# Portal inclinado de entrada
-					_add_beam_between(builder, base_t, Vector3(sx, curb_h, z0), Vector3(sx, truss_h, z1), 0.34, 0.34, TEX_STEEL, 0.50, 0.62, false)
-					_add_beam_between(builder, base_t, Vector3(sx, curb_h, z1), Vector3(sx, truss_h, z1), 0.28, 0.28, TEX_STEEL, 0.52, 0.60, false)
+					_add_beam_between(builder, base_t, Vector3(sx, curb_h, z0), Vector3(sx, truss_h, z1), 0.34, 0.34, TEX_STEEL, 0.50, 0.62, has_col)
+					_add_beam_between(builder, base_t, Vector3(sx, curb_h, z1), Vector3(sx, truss_h, z1), 0.28, 0.28, TEX_STEEL, 0.52, 0.60, has_col)
 				elif bi == bay_count - 1:
 					# Portal inclinado de salida
-					_add_beam_between(builder, base_t, Vector3(sx, truss_h, z0), Vector3(sx, curb_h, z1), 0.34, 0.34, TEX_STEEL, 0.50, 0.62, false)
+					_add_beam_between(builder, base_t, Vector3(sx, truss_h, z0), Vector3(sx, curb_h, z1), 0.34, 0.34, TEX_STEEL, 0.50, 0.62, has_col)
 				else:
-					_add_beam_between(builder, base_t, Vector3(sx, curb_h, z1), Vector3(sx, truss_h, z1), 0.26, 0.26, TEX_STEEL, 0.52, 0.60, false)
+					_add_beam_between(builder, base_t, Vector3(sx, curb_h, z1), Vector3(sx, truss_h, z1), 0.26, 0.26, TEX_STEEL, 0.52, 0.60, has_col)
 					if bi < half_bays:
-						_add_beam_between(builder, base_t, Vector3(sx, truss_h, z0), Vector3(sx, curb_h, z1), 0.20, 0.20, TEX_STEEL, 0.55, 0.58, false)
+						_add_beam_between(builder, base_t, Vector3(sx, truss_h, z0), Vector3(sx, curb_h, z1), 0.20, 0.20, TEX_STEEL, 0.55, 0.58, has_col)
 					else:
-						_add_beam_between(builder, base_t, Vector3(sx, curb_h, z0), Vector3(sx, truss_h, z1), 0.20, 0.20, TEX_STEEL, 0.55, 0.58, false)
+						_add_beam_between(builder, base_t, Vector3(sx, curb_h, z0), Vector3(sx, truss_h, z1), 0.20, 0.20, TEX_STEEL, 0.55, 0.58, has_col)
 
 		# Vigas transversales superiores y arriostramiento de techo
 		for bi in range(1, bay_count):
@@ -304,11 +304,11 @@ static func build_bridge(builder: Variant, base_t: Transform3D, params: Dictiona
 			)
 			for bi in range(bay_count + 1):
 				var z := -half_l + float(bi) * bay_len
-				_add_beam_between(builder, base_t, Vector3(sx, curb_h, z), Vector3(sx, wall_h, z), 0.20, 0.20, TEX_STEEL, 0.55, 0.58, false)
+				_add_beam_between(builder, base_t, Vector3(sx, curb_h, z), Vector3(sx, wall_h, z), 0.20, 0.20, TEX_STEEL, 0.55, 0.58, has_col)
 				if bi < bay_count:
 					var zn := z + bay_len
-					_add_beam_between(builder, base_t, Vector3(sx, curb_h, z), Vector3(sx, wall_h, zn), 0.14, 0.14, TEX_STEEL, 0.58, 0.55, false)
-					_add_beam_between(builder, base_t, Vector3(sx, wall_h, z), Vector3(sx, curb_h, zn), 0.14, 0.14, TEX_STEEL, 0.58, 0.55, false)
+					_add_beam_between(builder, base_t, Vector3(sx, curb_h, z), Vector3(sx, wall_h, zn), 0.14, 0.14, TEX_STEEL, 0.58, 0.55, has_col)
+					_add_beam_between(builder, base_t, Vector3(sx, wall_h, z), Vector3(sx, curb_h, zn), 0.14, 0.14, TEX_STEEL, 0.58, 0.55, has_col)
 	else:
 		# Estilo "girder": parapeto de concreto + barandal metálico bajo con postes equidistantes
 		var rail_x := half_w - 0.22
@@ -508,12 +508,12 @@ static func build_watchtower(builder: Variant, base_t: Transform3D, params: Dict
 		var y0 := float(ti) * tier_h
 		var y1 := y0 + tier_h
 		for s: float in [-1.0, 1.0]:
-			_add_beam_between(builder, base_t, Vector3(-hs, y1, s * hs), Vector3(hs, y1, s * hs), 0.14, 0.14, TEX_STEEL, 0.55, 0.58, false)
-			_add_beam_between(builder, base_t, Vector3(s * hs, y1, -hs), Vector3(s * hs, y1, hs), 0.14, 0.14, TEX_STEEL, 0.55, 0.58, false)
-			_add_beam_between(builder, base_t, Vector3(-hs, y0, s * hs), Vector3(hs, y1, s * hs), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, false)
-			_add_beam_between(builder, base_t, Vector3(hs, y0, s * hs), Vector3(-hs, y1, s * hs), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, false)
-			_add_beam_between(builder, base_t, Vector3(s * hs, y0, -hs), Vector3(s * hs, y1, hs), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, false)
-			_add_beam_between(builder, base_t, Vector3(s * hs, y0, hs), Vector3(s * hs, y1, -hs), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, false)
+			_add_beam_between(builder, base_t, Vector3(-hs, y1, s * hs), Vector3(hs, y1, s * hs), 0.14, 0.14, TEX_STEEL, 0.55, 0.58, has_col)
+			_add_beam_between(builder, base_t, Vector3(s * hs, y1, -hs), Vector3(s * hs, y1, hs), 0.14, 0.14, TEX_STEEL, 0.55, 0.58, has_col)
+			_add_beam_between(builder, base_t, Vector3(-hs, y0, s * hs), Vector3(hs, y1, s * hs), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, has_col)
+			_add_beam_between(builder, base_t, Vector3(hs, y0, s * hs), Vector3(-hs, y1, s * hs), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, has_col)
+			_add_beam_between(builder, base_t, Vector3(s * hs, y0, -hs), Vector3(s * hs, y1, hs), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, has_col)
+			_add_beam_between(builder, base_t, Vector3(s * hs, y0, hs), Vector3(s * hs, y1, -hs), 0.09, 0.09, TEX_STEEL, 0.58, 0.55, has_col)
 
 	# Plataforma superior + parapeto balístico a altura de pecho
 	builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(0.0, deck_h + 0.12, 0.0)), Vector3(size + 0.5, 0.24, size + 0.5), TEX_CONCRETE, Rect2(0, 0, 2, 2), 0.85, 0.05, has_col)
@@ -521,16 +521,21 @@ static func build_watchtower(builder: Variant, base_t: Transform3D, params: Dict
 	var py := deck_h + 0.24 + ph * 0.5
 	var pw := size + 0.42
 	builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(0.0, py, -pw * 0.5)), Vector3(pw, ph, 0.16), TEX_SHEET_METAL, Rect2(0, 0, 2, 1), 0.70, 0.35, has_col)
-	builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(0.0, py, pw * 0.5)), Vector3(pw, ph, 0.16), TEX_SHEET_METAL, Rect2(0, 0, 2, 1), 0.70, 0.35, has_col)
+	# Parapeto +Z con vano central de 1.2 m para poder subir desde la escalera de mano
+	var gap_ph := 1.2
+	var seg_pw := (pw - gap_ph) * 0.5
+	for gs: float in [-1.0, 1.0]:
+		builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(gs * (gap_ph * 0.5 + seg_pw * 0.5), py, pw * 0.5)), Vector3(seg_pw, ph, 0.16), TEX_SHEET_METAL, Rect2(0, 0, maxf(1.0, round(seg_pw / 1.8)), 1), 0.70, 0.35, has_col)
 	builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(-pw * 0.5, py, 0.0)), Vector3(0.16, ph, pw), TEX_SHEET_METAL, Rect2(0, 0, 2, 1), 0.70, 0.35, has_col)
 	builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(pw * 0.5, py, 0.0)), Vector3(0.16, ph, pw), TEX_SHEET_METAL, Rect2(0, 0, 2, 1), 0.70, 0.35, has_col)
 
 	# Escalera vertical con peldaños equidistantes
 	var lx := 0.0
-	var lz := hs + 0.12
+	var lz := hs + 0.62
 	for side in [-0.26, 0.26]:
 		builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(lx + side, deck_h * 0.5, lz)), Vector3(0.06, deck_h + 0.4, 0.06), TEX_STEEL, Rect2(0, 0, 1, 4), 0.5, 0.6, false)
 	var rungs := maxi(4, int(round(deck_h / 0.42)))
+	LadderRegistry.add(base_t, Vector3(lx, (deck_h + 0.20) * 0.5, lz + 0.23), Vector3(0.95, deck_h + 0.20, 0.95))
 	for ri in range(1, rungs):
 		var ry := (float(ri) / float(rungs)) * deck_h
 		builder.add_box(base_t * Transform3D(Basis.IDENTITY, Vector3(lx, ry, lz)), Vector3(0.52, 0.04, 0.04), TEX_STEEL, Rect2(0, 0, 1, 1), 0.5, 0.6, false)
@@ -576,16 +581,16 @@ static func build_radio_tower(builder: Variant, base_t: Transform3D, params: Dic
 		# 4 patas inclinadas exactas de nodo a nodo
 		for sx: float in [-1.0, 1.0]:
 			for sz: float in [-1.0, 1.0]:
-				_add_beam_between(builder, base_t, Vector3(sx * hw0, y0, sz * hw0), Vector3(sx * hw1, y1, sz * hw1), leg_t, leg_t, TEX_HAZARD_TOWER, 0.55, 0.45, false, uv_band)
+				_add_beam_between(builder, base_t, Vector3(sx * hw0, y0, sz * hw0), Vector3(sx * hw1, y1, sz * hw1), leg_t, leg_t, TEX_HAZARD_TOWER, 0.55, 0.45, has_col, uv_band)
 
 		# Travesaños horizontales y diagonales en X en las 4 caras
 		for s: float in [-1.0, 1.0]:
-			_add_beam_between(builder, base_t, Vector3(-hw1, y1, s * hw1), Vector3(hw1, y1, s * hw1), brace_t * 1.2, brace_t * 1.2, TEX_HAZARD_TOWER, 0.55, 0.45, false, uv_band)
-			_add_beam_between(builder, base_t, Vector3(s * hw1, y1, -hw1), Vector3(s * hw1, y1, hw1), brace_t * 1.2, brace_t * 1.2, TEX_HAZARD_TOWER, 0.55, 0.45, false, uv_band)
-			_add_beam_between(builder, base_t, Vector3(-hw0, y0, s * hw0), Vector3(hw1, y1, s * hw1), brace_t, brace_t, TEX_HAZARD_TOWER, 0.55, 0.45, false, uv_band)
-			_add_beam_between(builder, base_t, Vector3(hw0, y0, s * hw0), Vector3(-hw1, y1, s * hw1), brace_t, brace_t, TEX_HAZARD_TOWER, 0.55, 0.45, false, uv_band)
-			_add_beam_between(builder, base_t, Vector3(s * hw0, y0, -hw0), Vector3(s * hw1, y1, hw1), brace_t, brace_t, TEX_HAZARD_TOWER, 0.55, 0.45, false, uv_band)
-			_add_beam_between(builder, base_t, Vector3(s * hw0, y0, hw0), Vector3(s * hw1, y1, -hw1), brace_t, brace_t, TEX_HAZARD_TOWER, 0.55, 0.45, false, uv_band)
+			_add_beam_between(builder, base_t, Vector3(-hw1, y1, s * hw1), Vector3(hw1, y1, s * hw1), brace_t * 1.2, brace_t * 1.2, TEX_HAZARD_TOWER, 0.55, 0.45, has_col, uv_band)
+			_add_beam_between(builder, base_t, Vector3(s * hw1, y1, -hw1), Vector3(s * hw1, y1, hw1), brace_t * 1.2, brace_t * 1.2, TEX_HAZARD_TOWER, 0.55, 0.45, has_col, uv_band)
+			_add_beam_between(builder, base_t, Vector3(-hw0, y0, s * hw0), Vector3(hw1, y1, s * hw1), brace_t, brace_t, TEX_HAZARD_TOWER, 0.55, 0.45, has_col, uv_band)
+			_add_beam_between(builder, base_t, Vector3(hw0, y0, s * hw0), Vector3(-hw1, y1, s * hw1), brace_t, brace_t, TEX_HAZARD_TOWER, 0.55, 0.45, has_col, uv_band)
+			_add_beam_between(builder, base_t, Vector3(s * hw0, y0, -hw0), Vector3(s * hw1, y1, hw1), brace_t, brace_t, TEX_HAZARD_TOWER, 0.55, 0.45, has_col, uv_band)
+			_add_beam_between(builder, base_t, Vector3(s * hw0, y0, hw0), Vector3(s * hw1, y1, -hw1), brace_t, brace_t, TEX_HAZARD_TOWER, 0.55, 0.45, has_col, uv_band)
 
 		# Plataforma de mantenimiento a ~60% de altura y antenas parabólicas de microondas
 		if ti == int(tiers * 0.6):

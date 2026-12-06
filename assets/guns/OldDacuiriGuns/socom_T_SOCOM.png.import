@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b5g3j5m5d2nbq"
-path="res://.godot/imported/socom_T_SOCOM.png-955db8387a3c6b8f9f52da7324c0e1a3.ctex"
+path.s3tc="res://.godot/imported/socom_T_SOCOM.png-955db8387a3c6b8f9f52da7324c0e1a3.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "bc61febd7da2dbf6fd6b4e72ebda2ec7"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/guns/OldDacuiriGuns/socom_T_SOCOM.png"
-dest_files=["res://.godot/imported/socom_T_SOCOM.png-955db8387a3c6b8f9f52da7324c0e1a3.ctex"]
+dest_files=["res://.godot/imported/socom_T_SOCOM.png-955db8387a3c6b8f9f52da7324c0e1a3.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

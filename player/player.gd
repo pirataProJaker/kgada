@@ -36,6 +36,9 @@ const STEP_HEIGHT := 0.45
 const STEP_DOWN_DISTANCE := 0.65
 const NOISE_DECAY_PER_SECOND := 1.8
 const FLINCH_RECOVERY_SPEED := 13.0
+const LADDER_CLIMB_SPEED := 3.0
+const LADDER_MANTLE_SPEED := 4.6
+const LADDER_MANTLE_REACH := 0.55
 
 const PlayerHitboxesScript = preload("res://player/player_hitboxes.gd")
 const ThirdPersonScript = preload("res://player/player_third_person.gd")
@@ -72,6 +75,9 @@ var _is_crouching := false
 var _manual_crouch_override := false
 var _manual_sprint_override := false
 var _peak_fall_speed := 0.0
+var _ladder_zones := 0
+var _ladder_top_y := 0.0
+var _ladder_mantle_timer := 0.0
 
 var _recoil_offset_deg := Vector2.ZERO
 var _flinch_offset_deg := Vector2.ZERO
@@ -254,6 +260,12 @@ func _physics_process(delta: float) -> void:
 		if velocity.y < 0.0:
 			_peak_fall_speed = maxf(_peak_fall_speed, -velocity.y)
 
+	# Escaleras de mano (zonas LadderZone): W sube, S baja, remate automático al llegar arriba
+	if _ladder_mantle_timer > 0.0:
+		_ladder_mantle_timer = maxf(_ladder_mantle_timer - delta, 0.0)
+	elif _ladder_zones > 0:
+		_apply_ladder_climb(move_input)
+
 	var desired_horizontal_motion := Vector3(velocity.x, 0.0, velocity.z) * delta
 	if not _can_enter_position(global_position + desired_horizontal_motion):
 		velocity.x = 0.0
@@ -295,6 +307,41 @@ func _tick_dead_state(delta: float) -> void:
 		_respawn_timer = maxf(_respawn_timer - delta, 0.0)
 		if _respawn_timer <= 0.0 and auto_respawn:
 			respawn()
+
+
+func ladder_enter(top_y: float = 0.0) -> void:
+	_ladder_zones += 1
+	_ladder_top_y = top_y
+
+
+func ladder_exit() -> void:
+	_ladder_zones = maxi(_ladder_zones - 1, 0)
+
+
+func is_on_ladder() -> bool:
+	return _ladder_zones > 0
+
+
+func _apply_ladder_climb(move_input: Vector2) -> void:
+	var wants_up := move_input.y < -0.15
+	var wants_down := move_input.y > 0.15
+	if wants_up:
+		if global_position.y >= _ladder_top_y - LADDER_MANTLE_REACH:
+			# Remate: salto corto hacia arriba para pasar el borde de la plataforma/azotea
+			velocity.y = LADDER_MANTLE_SPEED
+			_ladder_mantle_timer = 0.55
+		else:
+			velocity.y = LADDER_CLIMB_SPEED
+			velocity.x = 0.0
+			velocity.z = 0.0
+		_noise_strength = maxf(_noise_strength, 0.35)
+	elif wants_down and not is_on_floor():
+		velocity.y = -LADDER_CLIMB_SPEED
+		velocity.x = 0.0
+		velocity.z = 0.0
+	elif not is_on_floor():
+		velocity = Vector3.ZERO
+	_peak_fall_speed = 0.0
 
 
 func _update_crouch_state(want_crouch: bool, delta: float) -> void:

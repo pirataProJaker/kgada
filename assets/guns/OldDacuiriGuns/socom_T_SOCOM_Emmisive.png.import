@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://gm4malqky4tu"
-path="res://.godot/imported/socom_T_SOCOM_Emmisive.png-c822a359de7f76827fe49b1aa80fb1cc.ctex"
+path.s3tc="res://.godot/imported/socom_T_SOCOM_Emmisive.png-c822a359de7f76827fe49b1aa80fb1cc.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "ce471eda7c925d5eb9d0c7c41d9d7734"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/guns/OldDacuiriGuns/socom_T_SOCOM_Emmisive.png"
-dest_files=["res://.godot/imported/socom_T_SOCOM_Emmisive.png-c822a359de7f76827fe49b1aa80fb1cc.ctex"]
+dest_files=["res://.godot/imported/socom_T_SOCOM_Emmisive.png-c822a359de7f76827fe49b1aa80fb1cc.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
