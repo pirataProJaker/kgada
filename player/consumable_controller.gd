@@ -63,6 +63,14 @@ func try_use_selected() -> Dictionary:
 	if not (def is ConsumableConfigScript):
 		return {"used": false, "reason": "No es un consumible"}
 
+	# En cliente multijugador el servidor valida inventario, cooldown y aplica el efecto real
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		var match_n := get_tree().get_first_node_in_group("sector_match")
+		if match_n != null and match_n.has_method("send_use_consumable_to_server"):
+			_cooldown = 0.25
+			match_n.call("send_use_consumable_to_server", (def as ObjectDefinition).id)
+			return {"used": true, "pending": true, "display_name": str(def.get("display_name")), "summary": "Aplicando..."}
+
 	var cfg: Resource = def
 	var ctype: String = str(cfg.get("consumable_type"))
 	var summary_parts: Array[String] = []

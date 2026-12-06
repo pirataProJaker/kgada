@@ -11,6 +11,9 @@ extends Node
 signal connection_status_changed(status: String)
 
 const PORT := 8910
+const DEFAULT_MASTER_PORT := 8787
+const DEFAULT_MASTER_URL := "http://127.0.0.1:8787"
+const NET_CONFIG_PATH := "user://network.cfg"
 const MAX_PLAYERS := 16
 const PLAYER_SCENE := preload("res://player/player.tscn")
 
@@ -21,8 +24,67 @@ var players_container: Node = null
 # Servidor seleccionado en el navegador multijugador (leído por `scenes/sector_match.tscn`).
 var selected_server_info: Dictionary = {}
 var _master_servers: Array[Dictionary] = []
+var player_name: String = "Soldado"
+var preferred_team: int = 1
+var master_server_url: String = DEFAULT_MASTER_URL
 
 var _spawned_peer_ids: Array[int] = []
+
+
+func _ready() -> void:
+	_load_network_config()
+
+
+func _load_network_config() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(NET_CONFIG_PATH) == OK:
+		var saved_url := str(cfg.get_value("network", "master_server_url", "")).strip_edges()
+		if not saved_url.is_empty():
+			master_server_url = normalize_master_url(saved_url)
+		var saved_name := str(cfg.get_value("network", "player_name", "")).strip_edges()
+		if not saved_name.is_empty():
+			player_name = saved_name.substr(0, 20)
+
+	var env_url := OS.get_environment("PLAY_SECTOR_X_MASTER_URL").strip_edges()
+	if not env_url.is_empty():
+		master_server_url = normalize_master_url(env_url)
+
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--master-url="):
+			var cli_url := a.substr(13).strip_edges()
+			if not cli_url.is_empty():
+				master_server_url = normalize_master_url(cli_url)
+
+
+static func normalize_master_url(raw: String) -> String:
+	var s := raw.strip_edges().rstrip("/")
+	if s.is_empty():
+		return DEFAULT_MASTER_URL
+	if not s.begins_with("http://") and not s.begins_with("https://"):
+		s = "http://" + s
+	var scheme_end := s.find("://")
+	var host_part := s.substr(scheme_end + 3) if scheme_end >= 0 else s
+	var slash_pos := host_part.find("/")
+	var authority := host_part.substr(0, slash_pos) if slash_pos >= 0 else host_part
+	if not authority.contains(":") and s.begins_with("http://"):
+		var suffix := host_part.substr(slash_pos) if slash_pos >= 0 else ""
+		s = "http://%s:%d%s" % [authority, DEFAULT_MASTER_PORT, suffix]
+	return s
+
+
+func set_master_server_url(raw_url: String, persist: bool = true) -> String:
+	master_server_url = normalize_master_url(raw_url)
+	if persist:
+		var cfg := ConfigFile.new()
+		cfg.load(NET_CONFIG_PATH)
+		cfg.set_value("network", "master_server_url", master_server_url)
+		cfg.set_value("network", "player_name", player_name)
+		cfg.save(NET_CONFIG_PATH)
+	return master_server_url
+
+
+func clear_master_server_list() -> void:
+	_master_servers.clear()
 
 
 ## Devuelve la lista de servidores para el menú multijugador estilo Half-Life.
@@ -68,8 +130,17 @@ func get_active_server_info() -> Dictionary:
 	return get_server_list()[0]
 
 
+func set_player_name(new_name: String) -> void:
+	var clean := new_name.strip_edges()
+	player_name = clean.substr(0, 20) if not clean.is_empty() else "Soldado"
+	var cfg := ConfigFile.new()
+	cfg.load(NET_CONFIG_PATH)
+	cfg.set_value("network", "player_name", player_name)
+	cfg.save(NET_CONFIG_PATH)
+
+
 func get_player_name() -> String:
-	return "Soldado"
+	return player_name
 
 
 func disconnect_session() -> void:

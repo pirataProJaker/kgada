@@ -228,6 +228,65 @@ func fire_weapon(
 	return n_pellets
 
 
+## Variante autoritativa para lag compensation: crea el disparo y avanza únicamente sus propios
+## proyectiles `initial_dt` segundos (sin acelerar las demás balas activas del mundo).
+func fire_weapon_lag_comp(
+	weapon: WeaponConfig,
+	origin: Vector3,
+	dir: Vector3,
+	spread_deg: float,
+	owner_peer_id: int,
+	tracer_origin: Vector3 = Vector3.INF,
+	exclude_rid: RID = RID(),
+	team_id: int = -1,
+	initial_dt: float = 0.016
+) -> int:
+	if _engine == null or weapon == null:
+		return 0
+	if exclude_rid.is_valid():
+		register_shooter_rid(owner_peer_id, exclude_rid)
+	if team_id >= 0:
+		_shooter_teams[owner_peer_id] = team_id
+
+	var t_origin := origin if not tracer_origin.is_finite() else tracer_origin
+	var n_pellets := maxi(weapon.pellets, 1)
+	var per_pellet_dmg := weapon.damage / float(n_pellets)
+	var ballistics := Vector4(weapon.muzzle_velocity, weapon.drag_coeff, weapon.gravity_scale, spread_deg)
+	var damage_cfg := Vector3(per_pellet_dmg, weapon.headshot_multiplier, weapon.penetration_power)
+	var dropoff := Vector4(weapon.dropoff_start_m, weapon.dropoff_end_m, weapon.min_damage_ratio, weapon.range_meters)
+	var norm_dir := dir.normalized() if dir.length_squared() > 0.000001 else Vector3.FORWARD
+
+	var spawned_slots: Array[int] = []
+	for _i in range(n_pellets):
+		var slot := int(_engine.call(
+			"spawn_projectile",
+			owner_peer_id,
+			origin,
+			norm_dir,
+			t_origin,
+			ballistics,
+			damage_cfg,
+			dropoff
+		))
+		if slot >= 0:
+			var pid := int(_engine.call("get_projectile_id", slot))
+			_proj_weapon_ids[pid] = weapon.id
+			spawned_slots.append(slot)
+		total_shots_spawned += 1
+
+	shot_fired.emit(owner_peer_id, weapon.id, origin, norm_dir)
+
+	if initial_dt > 0.0 and not spawned_slots.is_empty():
+		var world := _resolve_world_3d()
+		var space: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
+		for slot in spawned_slots:
+			var seg: PackedVector3Array = _engine.call("step_single_projectile", slot, initial_dt)
+			if space != null and seg.size() == 2 and seg[0].distance_squared_to(seg[1]) >= 1e-8:
+				_trace_projectile_segment(space, slot, seg[0], seg[1])
+
+	return n_pellets
+
+
 func get_active_projectile_count() -> int:
 	return int(_engine.call("get_alive_count")) if _engine != null else 0
 
@@ -407,38 +466,40 @@ func _trace_projectile_segment(
 		var pen_power := float(_engine.call("get_projectile_penetration", slot))
 
 		var delivered_dmg := raw_eff_dmg
-		if target != null and target.has_method("apply_ballistic_hit_zoned"):
-			var res: Dictionary = target.call(
-				"apply_ballistic_hit_zoned",
-				raw_eff_dmg,
-				zone,
-				hs_mult,
-				pen_power,
-				hit_pos,
-				hit_normal,
-				owner_id,
-				weapon_id
-			)
-			if bool(res.get("applied", false)):
-				delivered_dmg = float(res.get("hp_damage", 0.0))
-				hit_confirmed.emit(
-					owner_id,
+		var is_auth_sim := (not multiplayer.has_multiplayer_peer()) or multiplayer.is_server()
+		if is_auth_sim:
+			if target != null and target.has_method("apply_ballistic_hit_zoned"):
+				var res: Dictionary = target.call(
+					"apply_ballistic_hit_zoned",
+					raw_eff_dmg,
 					zone,
-					delivered_dmg,
-					bool(res.get("armor_hit", false)),
-					bool(res.get("is_lethal", false)),
-					hit_pos
+					hs_mult,
+					pen_power,
+					hit_pos,
+					hit_normal,
+					owner_id,
+					weapon_id
 				)
-		else:
-			if is_headshot:
-				delivered_dmg *= hs_mult
-			elif zone == PlayerStats.HitZone.ARM:
-				delivered_dmg *= 0.72
-			elif zone == PlayerStats.HitZone.LEG:
-				delivered_dmg *= 0.68
-			_deliver_legacy_damage(target, delivered_dmg, hit_pos, hit_normal, owner_id, is_headshot)
-			if target != null and (target.has_method("apply_ballistic_hit") or target.has_method("take_damage")):
-				hit_confirmed.emit(owner_id, zone, delivered_dmg, false, false, hit_pos)
+				if bool(res.get("applied", false)):
+					delivered_dmg = float(res.get("hp_damage", 0.0))
+					hit_confirmed.emit(
+						owner_id,
+						zone,
+						delivered_dmg,
+						bool(res.get("armor_hit", false)),
+						bool(res.get("is_lethal", false)),
+						hit_pos
+					)
+			else:
+				if is_headshot:
+					delivered_dmg *= hs_mult
+				elif zone == PlayerStats.HitZone.ARM:
+					delivered_dmg *= 0.72
+				elif zone == PlayerStats.HitZone.LEG:
+					delivered_dmg *= 0.68
+				_deliver_legacy_damage(target, delivered_dmg, hit_pos, hit_normal, owner_id, is_headshot)
+				if target != null and (target.has_method("apply_ballistic_hit") or target.has_method("take_damage")):
+					hit_confirmed.emit(owner_id, zone, delivered_dmg, false, false, hit_pos)
 
 		var hardness := _get_material_hardness(collider)
 		var penetrated := false

@@ -23,19 +23,52 @@ var _search_input: LineEdit
 var _hide_full_chk: CheckBox
 var _direct_ip_input: LineEdit
 var _direct_port_input: LineEdit
+var _master_url_input: LineEdit
 var _btn_join: Button
 var _btn_refresh: Button
 var _btn_connect_ip: Button
+var _btn_apply_master: Button
 var _btn_back: Button
 var _lbl_status: Label
 var _lbl_count: Label
+var _http_req: HTTPRequest
+var _ping_udp: PacketPeerUDP
+var _ping_sent_ms: Dictionary = {}
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
+	_http_req = HTTPRequest.new()
+	_http_req.timeout = 3.5
+	_http_req.request_completed.connect(_on_master_response)
+	add_child(_http_req)
+	_ping_udp = PacketPeerUDP.new()
 	refresh_servers()
+
+
+func _exit_tree() -> void:
+	if _ping_udp != null:
+		_ping_udp.close()
+		_ping_udp = null
+
+
+func _process(_delta: float) -> void:
+	if _ping_udp == null:
+		return
+	while _ping_udp.get_available_packet_count() > 0:
+		var pkt := _ping_udp.get_packet().get_string_from_utf8()
+		if pkt.begins_with("PING:"):
+			var parts := pkt.split(":", false)
+			if parts.size() >= 3:
+				var sid := parts[1]
+				var echoed_ms := parts[2].to_int()
+				var expected_ms := int(_ping_sent_ms.get(sid, -1))
+				if expected_ms > 0 and echoed_ms == expected_ms:
+					var rtt := clampi(int(Time.get_ticks_msec()) - expected_ms, 1, 9999)
+					_ping_sent_ms.erase(sid)
+					_update_server_ping(sid, rtt)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -229,6 +262,27 @@ func _build_ui() -> void:
 	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	direct_row.add_child(sp2)
 
+	var lbl_master := Label.new()
+	lbl_master.text = "Master (AWS/LAN):"
+	lbl_master.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_master.add_theme_font_size_override("font_size", 13)
+	lbl_master.add_theme_color_override("font_color", Color(0.76, 0.80, 0.78))
+	direct_row.add_child(lbl_master)
+
+	var nm_ui := get_node_or_null("/root/NetworkManager")
+	_master_url_input = LineEdit.new()
+	_master_url_input.text = str(nm_ui.master_server_url) if nm_ui != null else "http://127.0.0.1:8787"
+	_master_url_input.placeholder_text = "http://IP_AWS:8787"
+	_master_url_input.custom_minimum_size = Vector2(215, 30)
+	_master_url_input.text_submitted.connect(func(_t: String) -> void: _on_apply_master_pressed())
+	direct_row.add_child(_master_url_input)
+
+	_btn_apply_master = Button.new()
+	_btn_apply_master.text = "Aplicar"
+	_btn_apply_master.custom_minimum_size = Vector2(78, 30)
+	_btn_apply_master.pressed.connect(_on_apply_master_pressed)
+	direct_row.add_child(_btn_apply_master)
+
 	# Botones principales inferiores
 	var bottom_row := HBoxContainer.new()
 	bottom_row.add_theme_constant_override("separation", 10)
@@ -275,7 +329,76 @@ func refresh_servers() -> void:
 	else:
 		_servers = []
 	_rebuild_rows()
-	_lbl_status.text = "Lista actualizada — Master Server Rust pendiente (Fase 3); servidor local 'prueba' disponible."
+
+	if _http_req != null and nm != null:
+		if _http_req.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
+			var url := str(nm.master_server_url).rstrip("/") + "/api/servers"
+			var err := _http_req.request(url)
+			if err == OK:
+				_lbl_status.text = "Consultando Master Server Rust (%s)..." % str(nm.master_server_url)
+				return
+	_lbl_status.text = "Lista actualizada — servidor local 'prueba' disponible."
+
+
+func _on_apply_master_pressed() -> void:
+	var nm := get_node_or_null("/root/NetworkManager")
+	if nm != null and _master_url_input != null and nm.has_method("set_master_server_url"):
+		var normalized := str(nm.call("set_master_server_url", _master_url_input.text, true))
+		_master_url_input.text = normalized
+	refresh_servers()
+
+
+func _on_master_response(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	var nm := get_node_or_null("/root/NetworkManager")
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		if nm != null:
+			if nm.has_method("clear_master_server_list"):
+				nm.call("clear_master_server_list")
+			_servers = nm.call("get_server_list")
+			_rebuild_rows()
+		_lbl_status.text = "Master Server Rust offline — servidor local 'prueba' disponible (o usa IP directa)."
+		return
+
+	var parsed = JSON.parse_string(body.get_string_from_utf8())
+	if not (parsed is Dictionary):
+		return
+	var srv_arr = (parsed as Dictionary).get("servers", [])
+	if nm != null and srv_arr is Array:
+		nm.call("set_master_server_list", srv_arr)
+		_servers = nm.call("get_server_list")
+		_rebuild_rows()
+		_send_udp_pings(srv_arr)
+		_lbl_status.text = "Conectado al Master Server Rust — %d sala(s) online + 'prueba'." % (srv_arr as Array).size()
+
+
+func _send_udp_pings(srv_arr: Array) -> void:
+	if _ping_udp == null:
+		return
+	_ping_sent_ms.clear()
+	for s_raw in srv_arr:
+		if not (s_raw is Dictionary):
+			continue
+		var s := s_raw as Dictionary
+		var sid := str(s.get("id", ""))
+		if sid.is_empty():
+			continue
+		var addr := str(s.get("address", "127.0.0.1"))
+		var pport := int(s.get("ping_port", 8788))
+		if _ping_udp.set_dest_address(addr, pport) == OK:
+			var now_ms := int(Time.get_ticks_msec())
+			_ping_sent_ms[sid] = now_ms
+			var msg := "PING:%s:%d" % [sid, now_ms]
+			_ping_udp.put_packet(msg.to_utf8_buffer())
+
+
+func _update_server_ping(sid: String, rtt_ms: int) -> void:
+	var changed := false
+	for s in _servers:
+		if str(s.get("id", "")) == sid:
+			s["ping_ms"] = rtt_ms
+			changed = true
+	if changed:
+		_rebuild_rows()
 
 
 func _on_column_clicked(column: int, _mouse_btn: int) -> void:

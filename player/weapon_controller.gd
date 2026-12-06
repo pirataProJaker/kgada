@@ -140,8 +140,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_equipped_changed(new_weapon: WeaponConfig) -> void:
+	var was_reloading := _is_reloading
 	_is_reloading = false
 	_reload_timer = 0.0
+	if was_reloading and multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		var match_n := get_tree().get_first_node_in_group("sector_match")
+		if match_n != null and match_n.has_method("send_reload_cancel_to_server"):
+			match_n.call("send_reload_cancel_to_server")
 	_cooldown = 0.0
 	_bloom_deg = 0.0
 	_is_aiming = false
@@ -217,6 +222,16 @@ func set_caliber_reserve(caliber: String, amount: int) -> void:
 	_reserve_by_caliber[caliber] = maxi(amount, 0)
 	if _equipped_weapon != null and _equipped_weapon.ammo_caliber == caliber:
 		ammo_changed.emit(get_ammo(), get_reserve_ammo(), caliber)
+
+
+## Aplica munición/reserva autoritativa recibida desde el servidor dedicado.
+func sync_authoritative_ammo(weapon_id: String, in_clip: int, caliber: String, reserve: int) -> void:
+	if not weapon_id.is_empty() and in_clip >= 0:
+		_ammo_by_id[weapon_id] = in_clip
+	if not caliber.is_empty() and reserve >= 0:
+		_reserve_by_caliber[caliber] = reserve
+	if _equipped_weapon != null and (_equipped_weapon.id == weapon_id or _equipped_weapon.ammo_caliber == caliber):
+		ammo_changed.emit(get_ammo(), get_reserve_ammo(), _equipped_weapon.ammo_caliber)
 
 
 ## Restaura cargadores y reservas iniciales (ej. al reaparecer).
@@ -369,6 +384,10 @@ func _try_reload() -> void:
 		_arms.set_aiming(false)
 		_arms.play_weapon_reload(_equipped_weapon.weapon_type)
 	reload_started.emit(_reload_total, is_empty)
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		var match_n := get_tree().get_first_node_in_group("sector_match")
+		if match_n != null and match_n.has_method("send_reload_begin_to_server"):
+			match_n.call("send_reload_begin_to_server", _equipped_weapon.id)
 
 
 func _finish_reload() -> void:
@@ -385,6 +404,10 @@ func _finish_reload() -> void:
 	_reserve_by_caliber[cal] = avail - taken
 	ammo_changed.emit(cur + taken, avail - taken, cal)
 	reload_finished.emit(cur + taken, avail - taken)
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		var match_n := get_tree().get_first_node_in_group("sector_match")
+		if match_n != null and match_n.has_method("send_reload_complete_to_server"):
+			match_n.call("send_reload_complete_to_server", _equipped_weapon.id)
 
 
 func _spawn_ballistic_shot(weapon: WeaponConfig) -> void:
@@ -405,6 +428,12 @@ func _spawn_ballistic_shot(weapon: WeaponConfig) -> void:
 	var bm := _get_ballistics()
 	if bm != null and bm.is_rust_ready():
 		bm.fire_weapon(weapon, origin, forward, spread, owner_id, muzzle_pos, exclude_rid, team_id)
+
+	# En multijugador, el cliente solo envía intención al servidor (Never trust the client)
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		var match_n := get_tree().get_first_node_in_group("sector_match")
+		if match_n != null and match_n.has_method("send_fire_intent_to_server"):
+			match_n.call("send_fire_intent_to_server", weapon.id, origin, forward, spread)
 
 
 func _apply_shot_recoil_and_bloom(weapon: WeaponConfig) -> void:

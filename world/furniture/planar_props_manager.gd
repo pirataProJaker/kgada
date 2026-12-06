@@ -150,20 +150,29 @@ static func _rebuild_texture_array() -> void:
 	_keys.clear()
 	_layer_map.clear()
 
+	var is_headless := DisplayServer.get_name() == "headless"
 	var images: Array[Image] = []
 
-	for id in _props:
-		var prop: Dictionary = _props[id]
-		var tex_path: String = prop["texture"]
-		var img := _load_image(tex_path)
-
-		if img != null:
-			var layer_idx := images.size()
-			images.append(img)
+	if is_headless:
+		var tiny := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+		tiny.fill(Color(0.5, 0.5, 0.5, 1.0))
+		images.append(tiny)
+		for id in _props:
 			_keys.append(id)
-			_layer_map[id] = layer_idx
-		else:
-			print("[PlanarPropsManager] Advertencia: No se pudo cargar textura para prop '%s' (%s)." % [id, tex_path])
+			_layer_map[id] = 0
+	else:
+		for id in _props:
+			var prop: Dictionary = _props[id]
+			var tex_path: String = prop["texture"]
+			var img := _load_image(tex_path)
+
+			if img != null:
+				var layer_idx := images.size()
+				images.append(img)
+				_keys.append(id)
+				_layer_map[id] = layer_idx
+			else:
+				print("[PlanarPropsManager] Advertencia: No se pudo cargar textura para prop '%s' (%s)." % [id, tex_path])
 
 	# Capa dummy de respaldo si no hay ninguna
 	if images.is_empty():
@@ -191,10 +200,13 @@ static func _rebuild_texture_array() -> void:
 		_shared_material.set_shader_parameter("default_roughness", 0.90)
 		_shared_material.set_shader_parameter("default_metallic", 0.0)
 
-	print("[PlanarPropsManager] ✓ Atlas Inteligente de Planos 2D compilado: %d capas (%s)." % [
-		_keys.size(),
-		", ".join(_keys.slice(0, mini(_keys.size(), 8))) + ("..." if _keys.size() > 8 else "")
-	])
+	if is_headless:
+		print("[PlanarPropsManager] ✓ Modo headless ligero: %d props mapeados a 1 capa dummy 4x4 (ahorro RAM)." % _keys.size())
+	else:
+		print("[PlanarPropsManager] ✓ Atlas Inteligente de Planos 2D compilado: %d capas (%s)." % [
+			_keys.size(),
+			", ".join(_keys.slice(0, mini(_keys.size(), 8))) + ("..." if _keys.size() > 8 else "")
+		])
 
 
 ## Carga y normaliza una imagen individual para ser capa del array

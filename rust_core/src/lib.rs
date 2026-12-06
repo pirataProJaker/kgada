@@ -4,6 +4,7 @@ mod mob_ai;
 mod terrain;
 mod zombie_population;
 pub mod ballistics;
+pub mod net_auth;
 pub mod botanical;
 pub mod roads;
 pub mod construction;

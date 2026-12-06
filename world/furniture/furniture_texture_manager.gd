@@ -154,8 +154,13 @@ static func ensure_initialized() -> void:
 	for k in DEFAULT_WOOD_TEXTURES:
 		_entries[k] = DEFAULT_WOOD_TEXTURES[k]
 
-	# 2. Generar acabados de madera derivados (Caoba y Pino)
-	_add_derived_wood_finishes()
+	# En servidor dedicado / `--headless` evitamos decodificar 200+ PNGs 512x512 (~280 MB RAM)
+	if DisplayServer.get_name() == "headless":
+		_entries["caoba_rojiza"] = "headless_dummy"
+		_entries["pino_natural"] = "headless_dummy"
+	else:
+		# 2. Generar acabados de madera derivados (Caoba y Pino)
+		_add_derived_wood_finishes()
 
 	# 3. Registrar electrodomésticos y mobiliario por defecto
 	for k in DEFAULT_APPLIANCE_TEXTURES:
@@ -390,17 +395,26 @@ static func _rebuild_array() -> void:
 	other_keys.sort()
 	sorted_keys.append_array(other_keys)
 
+	var is_headless := DisplayServer.get_name() == "headless"
 	var images: Array[Image] = []
-	for key in sorted_keys:
-		var path_val = _entries[key]
-		var img := _load_and_normalize_image(path_val)
-		if img != null:
-			var layer_idx := images.size()
-			images.append(img)
+	if is_headless:
+		var tiny := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+		tiny.fill(Color(0.5, 0.5, 0.5, 1.0))
+		images.append(tiny)
+		for key in sorted_keys:
 			_keys.append(key)
-			_layer_map[key] = layer_idx
-		else:
-			print("[FurnitureTextureManager] Advertencia: Textura '%s' (%s) no encontrada o eliminada. Omitiendo del Texture2DArray." % [key, str(path_val)])
+			_layer_map[key] = 0
+	else:
+		for key in sorted_keys:
+			var path_val = _entries[key]
+			var img := _load_and_normalize_image(path_val)
+			if img != null:
+				var layer_idx := images.size()
+				images.append(img)
+				_keys.append(key)
+				_layer_map[key] = layer_idx
+			else:
+				print("[FurnitureTextureManager] Advertencia: Textura '%s' (%s) no encontrada o eliminada. Omitiendo del Texture2DArray." % [key, str(path_val)])
 
 	if images.is_empty():
 		var dummy := Image.create(TEXTURE_RESOLUTION, TEXTURE_RESOLUTION, true, Image.FORMAT_RGBA8)
@@ -428,10 +442,13 @@ static func _rebuild_array() -> void:
 		_shared_material.set_shader_parameter("default_roughness", 0.55)
 		_shared_material.set_shader_parameter("default_metallic", 0.05)
 
-	print("[FurnitureTextureManager] ✓ Atlas Inteligente compilado: %d capas (%s)." % [
-		_keys.size(),
-		", ".join(_keys)
-	])
+	if is_headless:
+		print("[FurnitureTextureManager] ✓ Modo headless ligero: %d claves mapeadas a 1 capa dummy 4x4 (ahorro RAM)." % _keys.size())
+	else:
+		print("[FurnitureTextureManager] ✓ Atlas Inteligente compilado: %d capas (%s)." % [
+			_keys.size(),
+			", ".join(_keys)
+		])
 
 
 ## Carga y normaliza una imagen a tamaño estándar preservando pixel art

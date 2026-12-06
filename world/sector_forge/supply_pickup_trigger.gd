@@ -47,6 +47,12 @@ func interact(interactor: Node) -> Dictionary:
 	if interactor == null or not is_ready():
 		return {"ok": false, "reason": "En enfriamiento"}
 
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		var match_n := get_tree().get_first_node_in_group("sector_match")
+		if match_n != null and match_n.has_method("send_use_supply_station_to_server"):
+			match_n.call("send_use_supply_station_to_server", station_label, global_position)
+			return {"ok": true, "pending": true, "summary": "Solicitando suministros..."}
+
 	var stats := interactor.get_node_or_null("PlayerStats") as PlayerStats
 	var wc := interactor.get_node_or_null("WeaponController")
 	var inv := interactor.get_node_or_null("Inventory") as Inventory

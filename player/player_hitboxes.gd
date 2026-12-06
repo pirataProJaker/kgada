@@ -98,3 +98,13 @@ func set_enabled(enabled: bool) -> void:
 		if is_instance_valid(a):
 			a.monitorable = enabled
 			a.collision_layer = HITBOX_COLLISION_LAYER if enabled else 0
+
+
+## Fuerza la sincronización inmediata de los `Area3D` en el servidor físico (Jolt/Godot)
+## para que un `intersect_ray` dentro del mismo callback RPC vea la pose retrocedida.
+func sync_physics_transforms() -> void:
+	force_update_transform()
+	for a in _areas:
+		if is_instance_valid(a):
+			a.force_update_transform()
+			PhysicsServer3D.area_set_transform(a.get_rid(), a.global_transform)

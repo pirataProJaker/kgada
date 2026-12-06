@@ -53,6 +53,7 @@ enum Posture {
 
 @export var auto_respawn: bool = true
 @export var show_third_person_body: bool = false # en remotos se activa automáticamente
+@export var use_legacy_peer_sync: bool = true # desactivado en `sector_match` (snapshots autoritativos Rust)
 
 @onready var head: Node3D = $Head
 @onready var camera: Camera3D = $Head/Camera3D
@@ -113,18 +114,21 @@ func _ready() -> void:
 		stats.died.connect(_on_stats_died)
 
 	var bm := get_node_or_null("/root/BallisticsManager")
-	if bm != null and is_multiplayer_authority():
+	var is_auth_server := _is_real_net_server()
+	if bm != null and (is_multiplayer_authority() or is_auth_server):
 		var peer_id := get_multiplayer_authority()
 		bm.register_shooter_rid(peer_id, get_rid())
 		for hr in hitboxes.get_all_rids():
 			bm.register_shooter_rid(peer_id, hr)
 
 	if not is_multiplayer_authority():
-		# Jugadores remotos / dummies usan el controlador visual 3P amarrado al estado compacto
-		third_person = ThirdPersonScript.new()
-		third_person.name = "ThirdPersonVisual"
-		add_child(third_person)
-		third_person.set_team_id(stats.team_id if stats != null else 0)
+		# En servidor dedicado ENet headless omitimos el rig visual 3P para ahorrar RAM/CPU
+		var skip_3p_visual := is_auth_server and DisplayServer.get_name() == "headless"
+		if not skip_3p_visual:
+			third_person = ThirdPersonScript.new()
+			third_person.name = "ThirdPersonVisual"
+			add_child(third_person)
+			third_person.set_team_id(stats.team_id if stats != null else 0)
 		return
 
 	if show_third_person_body:
@@ -142,8 +146,18 @@ func _ready() -> void:
 	InputManager.look_input.connect(_apply_look)
 
 
+func _is_real_net_server() -> bool:
+	return (
+		multiplayer.has_multiplayer_peer()
+		and multiplayer.multiplayer_peer != null
+		and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+		and multiplayer.is_server()
+	)
+
+
 func _exit_tree() -> void:
-	if is_multiplayer_authority():
+	var is_auth_server := _is_real_net_server()
+	if is_multiplayer_authority() or is_auth_server:
 		var bm := get_node_or_null("/root/BallisticsManager")
 		if bm != null:
 			bm.unregister_shooter(get_multiplayer_authority())
@@ -165,7 +179,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if stats != null and stats.is_dead:
-		if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_SPACE or event.keycode == KEY_R):
+		if auto_respawn and event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_SPACE or event.keycode == KEY_R):
 			if _respawn_timer <= 0.0:
 				respawn()
 		return
@@ -177,6 +191,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
+		if _is_real_net_server():
+			if stats != null and not stats.is_dead:
+				stats.tick(delta)
 		_tick_remote_visual(delta)
 		return
 
@@ -279,7 +296,7 @@ func _physics_process(delta: float) -> void:
 	if global_position.y < FALL_RECOVERY_Y:
 		_recover_from_fall()
 
-	if multiplayer.has_multiplayer_peer():
+	if use_legacy_peer_sync and multiplayer.has_multiplayer_peer():
 		_sync_accumulator += delta
 		if _sync_accumulator >= 1.0 / SYNC_HZ:
 			_sync_accumulator = 0.0
@@ -375,10 +392,13 @@ func _resolve_landing_fall_damage(impact_speed: float) -> void:
 		var n := (impact_speed - 12.5) / (26.5 - 12.5)
 		dmg = minf(pow(n, 1.65) * 100.0, 250.0)
 	if dmg >= 1.0:
-		stats.take_damage(dmg, 0, "fall", PlayerStats.HitZone.LEG)
+		# En cliente multijugador el servidor aplica el daño por caída de forma autoritativa
+		var is_net_client := multiplayer.has_multiplayer_peer() and not multiplayer.is_server()
+		if not is_net_client:
+			stats.take_damage(dmg, 0, "fall", PlayerStats.HitZone.LEG)
+			if dmg >= 18.0 and not stats.is_dead:
+				stats.leg_slow_timer = maxf(stats.leg_slow_timer, 1.4)
 		apply_aim_punch(clampf(dmg * 0.08, 0.8, 5.0))
-		if dmg >= 18.0 and not stats.is_dead:
-			stats.leg_slow_timer = maxf(stats.leg_slow_timer, 1.4)
 		_noise_strength = maxf(_noise_strength, 0.95)
 
 
@@ -626,11 +646,22 @@ func get_network_state() -> Dictionary:
 		"is_firing": _fire_anim_timer > 0.0,
 		"is_reloading": reloading,
 		"is_dead": stats.is_dead if stats != null else false,
+		"is_bleeding": stats.is_bleeding() if stats != null else false,
+		"is_leg_slowed": stats.is_leg_slowed() if stats != null else false,
+		"has_spawn_prot": stats.has_spawn_protection() if stats != null else false,
 		"team_id": stats.team_id if stats != null else 0,
 		"hp": stats.health if stats != null else 100.0,
 		"armor": stats.armor if stats != null else 0.0,
 		"helmet": stats.helmet if stats != null else 0.0,
 	}
+
+
+## Fuerza la sincronización inmediata de cuerpo + hitboxes anatómicas en PhysicsServer3D.
+func force_sync_hitboxes_to_physics() -> void:
+	force_update_transform()
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, global_transform)
+	if hitboxes != null:
+		hitboxes.sync_physics_transforms()
 
 
 ## Aplica un snapshot compacto de red (usado por RPCs, snapshots Rust y dummies 3P).
@@ -706,6 +737,8 @@ func _sync_compact_state(
 	flags: int,
 	team_id: int
 ) -> void:
+	if not use_legacy_peer_sync:
+		return
 	apply_network_state({
 		"pos": pos,
 		"yaw": yaw,
@@ -723,6 +756,8 @@ func _sync_compact_state(
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync_transform(pos: Vector3, y_rotation: float, head_x_rotation: float) -> void:
+	if not use_legacy_peer_sync:
+		return
 	apply_network_state({
 		"pos": pos,
 		"yaw": y_rotation,

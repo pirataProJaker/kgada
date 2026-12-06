@@ -184,6 +184,28 @@ impl BallisticsEngine {
         out
     }
 
+    /// Avanza únicamente el proyectil en `slot` por `delta` segundos sin compactar ni adelantar
+    /// el resto de proyectiles activos (usado por el servidor para *lag compensation* por disparo).
+    /// Devuelve `[prev_pos, pos]` o un array vacío si el slot es inválido o está muerto.
+    #[func]
+    pub fn step_single_projectile(&mut self, slot: i32, delta: f32) -> PackedVector3Array {
+        let mut out = PackedVector3Array::new();
+        let dt = delta.clamp(0.0, 0.05);
+        if dt <= 0.0 || slot < 0 {
+            return out;
+        }
+        let Some(p) = self.projectiles.get_mut(slot as usize) else {
+            return out;
+        };
+        if !p.alive {
+            return out;
+        }
+        step_projectile_once(p, dt);
+        out.push(p.prev_pos);
+        out.push(p.pos);
+        out
+    }
+
     /// Número de ranuras actuales en el buffer (válidas durante el tick tras `step_and_pack_segments`).
     #[func]
     pub fn get_active_count(&self) -> i32 {

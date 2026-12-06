@@ -2,8 +2,9 @@
 .godot/
 /android/
 
-# Rust (rust_core GDExtension crate)
+# Rust (GDExtension + Master Server crates)
 /rust_core/target/
+/rust_master/target/
 bin/
 *.dll
 *.old

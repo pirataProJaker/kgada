@@ -1,0 +1,8 @@
+[package]
+name = "rust_master"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "play_sector_x_master"
+path = "src/main.rs"
