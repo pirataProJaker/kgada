@@ -97,7 +97,11 @@ var _remote_state: Dictionary = {}
 func _ready() -> void:
 	_spawn_position = global_position
 	_default_fov = camera.fov
-	camera.current = is_multiplayer_authority()
+	if is_multiplayer_authority():
+		camera.make_current()
+	else:
+		# Evita disparar clear_current(true) si otro nodo ya es la cámara activa (p. ej. LobbyOverviewCamera)
+		camera.current = false
 	add_to_group("players")
 
 	# Duplicar cápsula para que agacharse no afecte a otros jugadores instanciados
@@ -115,7 +119,7 @@ func _ready() -> void:
 
 	var bm := get_node_or_null("/root/BallisticsManager")
 	var is_auth_server := _is_real_net_server()
-	if bm != null and (is_multiplayer_authority() or is_auth_server):
+	if bm != null:
 		var peer_id := get_multiplayer_authority()
 		bm.register_shooter_rid(peer_id, get_rid())
 		for hr in hitboxes.get_all_rids():
@@ -156,11 +160,9 @@ func _is_real_net_server() -> bool:
 
 
 func _exit_tree() -> void:
-	var is_auth_server := _is_real_net_server()
-	if is_multiplayer_authority() or is_auth_server:
-		var bm := get_node_or_null("/root/BallisticsManager")
-		if bm != null:
-			bm.unregister_shooter(get_multiplayer_authority())
+	var bm := get_node_or_null("/root/BallisticsManager")
+	if bm != null:
+		bm.unregister_shooter(get_multiplayer_authority())
 
 
 func _unhandled_input(event: InputEvent) -> void:

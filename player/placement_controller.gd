@@ -26,6 +26,7 @@ func _ready() -> void:
 		# Solo el dueño local de este Player coloca objetos - en otros peers
 		# este nodo no hace nada.
 		set_process(false)
+		set_process_unhandled_input(false)
 		return
 	_inventory = _player.get_node("Inventory")
 

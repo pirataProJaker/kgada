@@ -178,6 +178,14 @@ func _exit_tree() -> void:
 		bm.clear_all()
 		if bm.hit_confirmed.is_connected(_on_server_hit_confirmed):
 			bm.hit_confirmed.disconnect(_on_server_hit_confirmed)
+	if multiplayer.connected_to_server.is_connected(_on_client_connected):
+		multiplayer.connected_to_server.disconnect(_on_client_connected)
+	if multiplayer.connection_failed.is_connected(_on_client_conn_failed):
+		multiplayer.connection_failed.disconnect(_on_client_conn_failed)
+	if multiplayer.peer_connected.is_connected(_on_server_peer_connected):
+		multiplayer.peer_connected.disconnect(_on_server_peer_connected)
+	if multiplayer.peer_disconnected.is_connected(_on_server_peer_disconnected):
+		multiplayer.peer_disconnected.disconnect(_on_server_peer_disconnected)
 	var nm := get_node_or_null("/root/NetworkManager")
 	if nm != null and nm.has_method("disconnect_session"):
 		nm.call("disconnect_session")
@@ -1167,9 +1175,13 @@ func _rpc_spawn_peer_player(peer_id: int, p_name: String, team_id: int, pos: Vec
 		local_player = p
 		if is_instance_valid(_lobby_camera):
 			_lobby_camera.current = false
+		if p.camera != null:
+			p.camera.make_current()
 		_apply_starting_loadout(p, team_id)
 		if match_hud != null:
 			match_hud.call("bind_local_player", p)
+	elif is_instance_valid(local_player) and local_player.camera != null and not local_player.camera.current:
+		local_player.camera.make_current()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1435,6 +1447,13 @@ func _rpc_round_restarted(spawns_by_peer: Dictionary) -> void:
 		p.rotation.y = yaw
 		if pid == my_pid and p == local_player:
 			_apply_starting_loadout(p, p.get_team_id())
+		elif p.third_person != null:
+			p.apply_network_state({
+				"pos": sp, "yaw": yaw, "pitch": 0.0, "vel": Vector3.ZERO,
+				"posture": 0, "weapon_id": p.third_person.equipped_weapon_id,
+				"is_aiming": false, "is_firing": false, "is_reloading": false,
+				"is_dead": false, "team_id": p.get_team_id(),
+			}, true)
 	if match_hud != null:
 		match_hud.call("show_toast", "NUEVA RONDA INICIADA", Color(0.88, 0.96, 0.66), 2.5)
 
@@ -1604,6 +1623,8 @@ func _spawn_local_solo_player(pname: String = "Tú (Alfa)", team_id: int = 1) ->
 	local_player = p
 	if is_instance_valid(_lobby_camera):
 		_lobby_camera.current = false
+	if p.camera != null:
+		p.camera.make_current()
 
 	match_mode.call("register_player", 1, pname, team_id)
 	if match_hud != null:

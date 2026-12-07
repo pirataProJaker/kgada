@@ -72,9 +72,12 @@ var radial_menu: BuildingRadialMenu
 
 func _ready() -> void:
 	player = get_parent() as CharacterBody3D
-	if player:
-		inventory = player.get_node_or_null("Inventory") as Inventory
-		camera = player.get_node_or_null("Head/Camera3D") as Camera3D
+	if player == null or not player.is_multiplayer_authority():
+		set_process(false)
+		set_process_unhandled_input(false)
+		return
+	inventory = player.get_node_or_null("Inventory") as Inventory
+	camera = player.get_node_or_null("Head/Camera3D") as Camera3D
 
 	# Instanciar marcador visual
 	visual_marker = ConstructionVisualMarkerScript.new()

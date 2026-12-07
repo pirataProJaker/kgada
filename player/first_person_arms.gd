@@ -36,6 +36,7 @@ var _sway_time: float = 0.0
 func _ready() -> void:
 	if owner != null and not owner.is_multiplayer_authority():
 		visible = false
+		set_process(false)
 		return
 
 	_arms_model = ARMS_SCENE.instantiate() as Node3D

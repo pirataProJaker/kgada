@@ -33,6 +33,7 @@ func _ready() -> void:
 		# Solo el dueño local de este Player ataca - en otros peers este
 		# nodo no hace nada (mismo patron que PlacementController).
 		set_process(false)
+		set_process_unhandled_input(false)
 		return
 	_inventory = _player.get_node("Inventory")
 	_arms = _player.get_node_or_null("Head/Camera3D/FirstPersonArms")
@@ -51,7 +52,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	# Manos vacias unicamente: si hay algo colocable seleccionado, ese click
 	# lo maneja PlacementController (colocar el objeto), no este ataque.
-	if _inventory.get_selected_definition() != null:
+	if _inventory == null or _inventory.get_selected_definition() != null:
 		return
 
 	_attack()

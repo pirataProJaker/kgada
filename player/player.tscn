@@ -32,7 +32,6 @@ script = ExtResource("8_stats")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
 
 [node name="Camera3D" type="Camera3D" parent="Head"]
-current = true
 
 [node name="HeldItemView" type="Node3D" parent="Head/Camera3D"]
 script = ExtResource("4_held_item")
