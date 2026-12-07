@@ -88,6 +88,8 @@ func _process(delta: float) -> void:
 				_arms.set_aiming(false)
 		return
 
+	if _inventory == null:
+		return
 	var selected := _inventory.get_selected_definition()
 	var weapon := selected as WeaponConfig
 	if weapon != _equipped_weapon:
