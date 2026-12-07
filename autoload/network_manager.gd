@@ -12,7 +12,7 @@ signal connection_status_changed(status: String)
 
 const PORT := 8910
 const DEFAULT_MASTER_PORT := 8787
-const DEFAULT_MASTER_URL := "http://127.0.0.1:8787"
+const DEFAULT_MASTER_URL := "http://18.189.138.83:8787"
 const NET_CONFIG_PATH := "user://network.cfg"
 const MAX_PLAYERS := 16
 const PLAYER_SCENE := preload("res://player/player.tscn")
@@ -40,7 +40,9 @@ func _load_network_config() -> void:
 	if cfg.load(NET_CONFIG_PATH) == OK:
 		var saved_url := str(cfg.get_value("network", "master_server_url", "")).strip_edges()
 		if not saved_url.is_empty():
-			master_server_url = normalize_master_url(saved_url)
+			var norm_saved := normalize_master_url(saved_url)
+			if norm_saved != "http://3.141.202.41:8787":
+				master_server_url = norm_saved
 		var saved_name := str(cfg.get_value("network", "player_name", "")).strip_edges()
 		if not saved_name.is_empty():
 			player_name = saved_name.substr(0, 20)

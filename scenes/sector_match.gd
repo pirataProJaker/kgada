@@ -42,6 +42,7 @@ var match_hud: CanvasLayer = null
 var team_overlay: CanvasLayer = null
 var players_root: Node3D = null
 var local_player: CharacterBody3D = null
+var _lobby_camera: Camera3D = null
 
 var _is_dedicated_server: bool = false
 var _is_net_client: bool = false
@@ -1164,6 +1165,8 @@ func _rpc_spawn_peer_player(peer_id: int, p_name: String, team_id: int, pos: Vec
 	var p := _spawn_network_player_node(peer_id, p_name, team_id, pos, yaw)
 	if peer_id == multiplayer.get_unique_id():
 		local_player = p
+		if is_instance_valid(_lobby_camera):
+			_lobby_camera.current = false
 		_apply_starting_loadout(p, team_id)
 		if match_hud != null:
 			match_hud.call("bind_local_player", p)
@@ -1566,6 +1569,15 @@ func _setup_environment() -> void:
 	sun.shadow_enabled = false
 	add_child(sun)
 
+	# Cámara panorámica activa mientras conecta / se elige equipo (evita pantalla gris sin cámara)
+	_lobby_camera = Camera3D.new()
+	_lobby_camera.name = "LobbyOverviewCamera"
+	_lobby_camera.far = 1600.0
+	add_child(_lobby_camera)
+	_lobby_camera.global_position = Vector3(-120.0, 74.0, 165.0)
+	_lobby_camera.look_at(Vector3(0.0, 8.0, 0.0), Vector3.UP)
+	_lobby_camera.current = true
+
 
 func _spawn_local_solo_player(pname: String = "Tú (Alfa)", team_id: int = 1) -> void:
 	var spawn_pos: Vector3 = match_mode.call("pick_spawn_position", team_id)
@@ -1590,6 +1602,8 @@ func _spawn_local_solo_player(pname: String = "Tú (Alfa)", team_id: int = 1) ->
 	p.player_died.connect(_on_player_died.bind(p))
 	p.player_respawned.connect(_on_player_respawned.bind(p))
 	local_player = p
+	if is_instance_valid(_lobby_camera):
+		_lobby_camera.current = false
 
 	match_mode.call("register_player", 1, pname, team_id)
 	if match_hud != null:
