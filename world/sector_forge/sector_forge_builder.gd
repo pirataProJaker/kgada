@@ -459,6 +459,7 @@ static func _build_vegetation_layer(map: SectorForgeMap, bp: SectorForgeBlueprin
 
 	var trunk_body: StaticBody3D = null
 	var shared_trunk_shape: CylinderShape3D = null
+	var batch_placements: Array = []
 
 	for fz_idx in bp.forest_zones.size():
 		var fz_raw = bp.forest_zones[fz_idx]
@@ -538,10 +539,12 @@ static func _build_vegetation_layer(map: SectorForgeMap, bp: SectorForgeBlueprin
 				continue
 
 			var chosen_profile := profile_pool[rng.randi() % profile_pool.size()]
+			var tree_seed_val := rng.randi()
 			var tree: Node3D = PROCEDURAL_TREE_SCRIPT.new()
 			tree.set("profile_id", chosen_profile)
-			tree.set("tree_seed", rng.randi())
+			tree.set("tree_seed", tree_seed_val)
 			tree.set("disable_lod", false)
+			tree.set("batched_visual", true)
 			tree.set("cast_shadows", not bp.potato_mode)
 			if lod0_end > 0.0:
 				tree.set("lod0_range_end", lod0_end)
@@ -554,6 +557,11 @@ static func _build_vegetation_layer(map: SectorForgeMap, bp: SectorForgeBlueprin
 			tree.rotation.y = rng.randf() * TAU
 			tree.position = Vector3(wx, wy - 0.18, wz)
 			map.vegetation_root.add_child(tree)
+			batch_placements.append({
+				"profile_id": chosen_profile,
+				"seed": tree_seed_val,
+				"transform": tree.transform,
+			})
 
 			if add_col and chosen_profile != "shrub_sapling":
 				if trunk_body == null:
@@ -572,6 +580,7 @@ static func _build_vegetation_layer(map: SectorForgeMap, bp: SectorForgeBlueprin
 			spawned += 1
 			total_trees += 1
 
+	PROCEDURAL_TREE_SCRIPT.build_batched_forest(map.custom_layers_root, batch_placements, not bp.potato_mode)
 	return total_trees
 
 

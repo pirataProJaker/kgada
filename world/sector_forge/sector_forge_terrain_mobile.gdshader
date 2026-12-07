@@ -29,12 +29,6 @@ uniform vec3 pad_tint       : source_color = vec3(0.86, 0.86, 0.84);
 uniform vec3 wear_dirt_tint : source_color = vec3(0.85, 0.78, 0.67);
 uniform vec3 wear_rut_tint  : source_color = vec3(0.54, 0.45, 0.36);
 
-varying vec3 v_world_pos;
-varying vec3 v_world_normal;
-varying vec4 v_splat;
-varying float v_cavity;
-varying float v_forest;
-
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
@@ -60,20 +54,17 @@ vec3 sample_tile(float idx, vec2 world_uv) {
 	return texture(tex_atlas, tile_min + u * vec2(0.25, 0.5)).rgb;
 }
 
-void vertex() {
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	v_splat = COLOR;
-	v_cavity = clamp(UV2.x, 0.72, 1.12);
-	v_forest = clamp(UV2.y, 0.0, 1.0);
-}
-
 void fragment() {
-	vec4 w = max(v_splat, vec4(0.0));
+	vec3 world_pos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 world_normal = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	float cavity = clamp(UV2.x, 0.72, 1.12);
+	float forest = clamp(UV2.y, 0.0, 1.0);
+
+	vec4 w = max(COLOR, vec4(0.0));
 	float w_sum = max(w.r + w.g + w.b + w.a, 0.0001);
 	w /= w_sum;
 
-	vec2 wp_xz = v_world_pos.xz;
+	vec2 wp_xz = world_pos.xz;
 	vec2 uv_top = wp_xz * uv_scale;
 	float macro = vnoise2(wp_xz * 0.022);
 	float detail_n = vnoise2(wp_xz * 0.075 + vec2(17.3, 9.1));
@@ -81,7 +72,7 @@ void fragment() {
 
 	// 1. Pasto + suelo de bosque (tiles 0, 1, 2)
 	if (w.r > 0.01) {
-		float f_w = smoothstep(0.18, 0.78, v_forest + (detail_n - 0.5) * 0.34);
+		float f_w = smoothstep(0.18, 0.78, forest + (detail_n - 0.5) * 0.34);
 		float alt_w = smoothstep(0.42, 0.74, macro * 0.72 + detail_n * 0.28);
 		vec3 meadow = mix(sample_tile(0.0, uv_top), sample_tile(1.0, uv_top * 1.12), alt_w);
 		vec3 g_col = mix(meadow * grass_tint, sample_tile(2.0, wp_xz * forest_uv_scale) * forest_tint, f_w);
@@ -93,7 +84,7 @@ void fragment() {
 	if (w.g > 0.01) {
 		float shore_g = 0.0;
 		if (has_water > 0.5) {
-			float h_rel = v_world_pos.y - water_level;
+			float h_rel = world_pos.y - water_level;
 			shore_g = 1.0 - smoothstep(0.35, max(shore_band + 0.8, 1.2), h_rel + (detail_n - 0.5) * 0.9);
 		}
 		float scree_g = smoothstep(0.10, 0.48, w.b + (detail_n - 0.5) * 0.16) * 0.72;
@@ -105,14 +96,14 @@ void fragment() {
 
 	// 3. Roca triplanar (tile 5)
 	if (w.b > 0.01) {
-		vec3 bn = pow(max(abs(v_world_normal), vec3(0.0001)), vec3(4.5));
+		vec3 bn = pow(max(abs(world_normal), vec3(0.0001)), vec3(4.5));
 		bn /= max(bn.x + bn.y + bn.z, 0.0001);
 		vec3 r_col =
-			sample_tile(5.0, vec2(-v_world_pos.z, v_world_pos.y) * rock_uv_scale + vec2(0.37, 0.61)) * bn.x +
-			sample_tile(5.0, vec2(v_world_pos.x, v_world_pos.y) * rock_uv_scale) * bn.z +
+			sample_tile(5.0, vec2(-world_pos.z, world_pos.y) * rock_uv_scale + vec2(0.37, 0.61)) * bn.x +
+			sample_tile(5.0, vec2(world_pos.x, world_pos.y) * rock_uv_scale) * bn.z +
 			sample_tile(5.0, wp_xz * rock_uv_scale + vec2(0.19, 0.73)) * bn.y;
-		float rn_a = vnoise2(vec2(v_world_pos.x * 0.029 - v_world_pos.y * 0.041, v_world_pos.z * 0.029 + v_world_pos.y * 0.033));
-		float rn_b = vnoise2(vec2((v_world_pos.x + v_world_pos.z) * 0.068, v_world_pos.y * 0.082) + vec2(31.7, 12.4));
+		float rn_a = vnoise2(vec2(world_pos.x * 0.029 - world_pos.y * 0.041, world_pos.z * 0.029 + world_pos.y * 0.033));
+		float rn_b = vnoise2(vec2((world_pos.x + world_pos.z) * 0.068, world_pos.y * 0.082) + vec2(31.7, 12.4));
 		float r_shade = 0.80 + rn_a * 0.24 + (rn_b - 0.5) * 0.14;
 		vec3 r_tint_var = rock_tint * mix(vec3(0.95, 0.97, 1.02), vec3(1.04, 1.00, 0.93), rn_a);
 		col += r_col * r_tint_var * r_shade * w.b;
@@ -131,7 +122,7 @@ void fragment() {
 		if (wear_rg.r > 0.015 || wear_rg.g > 0.015) {
 			float mask_ok = 1.0 - smoothstep(0.28, 0.68, w.b);
 			if (has_water > 0.5) {
-				mask_ok *= smoothstep(-0.30, 0.65, v_world_pos.y - water_level);
+				mask_ok *= smoothstep(-0.30, 0.65, world_pos.y - water_level);
 			}
 			float n_fine = vnoise2(wp_xz * 0.42 + vec2(5.9, 23.4));
 			float n_tuft = vnoise2(wp_xz * 1.15 + vec2(41.2, 13.7));
@@ -153,11 +144,11 @@ void fragment() {
 
 	float wet = 1.0;
 	if (has_water > 0.5) {
-		float h_w = v_world_pos.y - water_level;
+		float h_w = world_pos.y - water_level;
 		wet = mix(0.68, 1.0, smoothstep(-0.25, 0.72, h_w));
 	}
 
-	ALBEDO = col * v_cavity * wet;
+	ALBEDO = col * cavity * wet;
 	ROUGHNESS = mix(0.92, 0.58, 1.0 - wet);
 	SPECULAR = 0.0;
 }

@@ -43,6 +43,9 @@ static var trees_disabled: bool = false
 		if is_node_ready():
 			_apply_lod_distance_ranges()
 
+## Si es true, este nodo actúa solo como ancla/metadato dentro de un lote MultiMesh compartido (ahorra draw calls).
+@export var batched_visual: bool = false
+
 ## Modo diagnóstico/rendimiento: desactiva totalmente las hojas, mostrando únicamente troncos.
 @export var trunks_only: bool = false:
 	set(value):
@@ -85,6 +88,8 @@ var current_generation_result: ProceduralTreeGenerator.TreeGenerationResult = nu
 
 
 func _enter_tree() -> void:
+	if batched_visual:
+		return
 	var sm = _get_settings_manager()
 	if sm and not sm.shadow_settings_changed.is_connected(_on_shadow_settings_changed):
 		sm.shadow_settings_changed.connect(_on_shadow_settings_changed)
@@ -92,6 +97,10 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	if batched_visual:
+		if current_profile == null:
+			current_profile = ProceduralTreeProfiles.get_profile(profile_id)
+		return
 	_init_nodes_and_materials()
 	if current_profile == null:
 		generate(tree_seed, profile_id)
@@ -542,3 +551,101 @@ func _update_simple_shadow_proxy() -> void:
 	mm.set_instance_transform(0, t_ico)
 	
 	_mi_simple_shadow.multimesh = mm
+
+
+## Consolida cientos de árboles ProceduralTree en pocos MultiMeshInstance3D compartidos por especie/variante.
+## Mantiene exactamente el mismo sistema ProceduralTree/PSXPine pero reduce ~180 DC a ~8-14 DC para todo el mapa.
+static func build_batched_forest(target_parent: Node3D, placements: Array, cast_shadows_flag: bool = true) -> Node3D:
+	var root := Node3D.new()
+	root.name = "ForestBatchedMultiMeshes"
+	if target_parent != null:
+		target_parent.add_child(root)
+	if trees_disabled or placements.is_empty():
+		return root
+
+	var is_mobile_gpu := OS.has_feature("mobile")
+	var groups: Dictionary = {} # batch_key -> {"profile_id": String, "variant": int, "transforms": Array[Transform3D]}
+	for raw in placements:
+		if not (raw is Dictionary):
+			continue
+		var entry := raw as Dictionary
+		var pid := str(entry.get("profile_id", "pine_boreal"))
+		var is_pine := pid.to_lower().begins_with("pine")
+		var variant_count := 1 if is_pine else 2
+		var v_idx := 0 if is_pine else (absi(int(entry.get("seed", 0))) % variant_count)
+		var bkey := "%s__v%d" % [pid, v_idx]
+		if not groups.has(bkey):
+			groups[bkey] = {"profile_id": pid, "variant": v_idx, "transforms": []}
+		(groups[bkey]["transforms"] as Array).append(entry["transform"] as Transform3D)
+
+	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows_flag else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	for bkey in groups:
+		var g: Dictionary = groups[bkey]
+		var pid: String = str(g["profile_id"])
+		var v_idx: int = int(g["variant"])
+		var xforms: Array = g["transforms"]
+		if xforms.is_empty():
+			continue
+
+		var is_pine := pid.to_lower().begins_with("pine")
+		var prof := ProceduralTreeProfiles.get_profile(pid)
+		var variant_seed := 1009 + hash(pid) * 31 + v_idx * 977
+		var gen := ProceduralTreeGenerator.generate_tree(prof, variant_seed, ProceduralTreeGenerator.FoliageMode.STANDARD)
+		if gen == null:
+			continue
+
+		# Pinos usan siempre LOD0 (30 tris/árbol, sin inclinación de billboard); frondosas usan LOD1 en móvil o LOD0 en PC
+		var use_lod1 := is_mobile_gpu and not is_pine and gen.mm_branches_lod1 != null and gen.mm_branches_lod1.mesh != null
+		var src_b: MultiMesh = gen.mm_branches_lod1 if use_lod1 else gen.mm_branches_lod0
+		var src_l: MultiMesh = gen.mm_leaves_lod1 if (is_mobile_gpu and not is_pine and gen.mm_leaves_lod1 != null and gen.mm_leaves_lod1.mesh != null) else gen.mm_leaves_lod0
+
+		var mat_b: Material = PSXPine.get_lod0_trunk_material() if is_pine else ProceduralTreeMaterials.get_bark_material(pid, true)
+		var mat_l: Material = PSXPine.get_lod0_crown_material() if is_pine else ProceduralTreeMaterials.get_leaf_material(pid, true)
+
+		var sub_b := _build_batch_mmi("%s_Branches" % str(bkey), src_b, xforms, mat_b, shadow_mode)
+		if sub_b != null:
+			root.add_child(sub_b)
+		if prof.has_leaves:
+			var sub_l := _build_batch_mmi("%s_Leaves" % str(bkey), src_l, xforms, mat_l, shadow_mode)
+			if sub_l != null:
+				root.add_child(sub_l)
+
+	return root
+
+
+static func _build_batch_mmi(
+	node_name: String,
+	src_mm: MultiMesh,
+	tree_transforms: Array,
+	mat: Material,
+	shadow_setting: GeometryInstance3D.ShadowCastingSetting
+) -> MultiMeshInstance3D:
+	if src_mm == null or src_mm.mesh == null or src_mm.instance_count <= 0 or tree_transforms.is_empty():
+		return null
+
+	var per_tree := src_mm.instance_count
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = src_mm.use_colors
+	mm.use_custom_data = src_mm.use_custom_data
+	mm.mesh = src_mm.mesh
+	mm.instance_count = tree_transforms.size() * per_tree
+
+	var out_idx := 0
+	for t_raw in tree_transforms:
+		var tree_t := t_raw as Transform3D
+		for j in per_tree:
+			mm.set_instance_transform(out_idx, tree_t * src_mm.get_instance_transform(j))
+			if mm.use_colors:
+				mm.set_instance_color(out_idx, src_mm.get_instance_color(j))
+			if mm.use_custom_data:
+				mm.set_instance_custom_data(out_idx, src_mm.get_instance_custom_data(j))
+			out_idx += 1
+
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = node_name
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = shadow_setting
+	return mmi

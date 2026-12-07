@@ -61,6 +61,7 @@ const DEFAULT_MOBILE := {
 # Nombres legibles para el editor de layout tactil
 const TOUCH_CONTROL_LABELS := {
 	"settings": "Configuracion (⚙)",
+	"share_logs": "Enviar Logs (!)",
 	"chat": "Chat",
 	"scoreboard": "Marcador",
 	"pause": "Pausa",
@@ -84,8 +85,9 @@ const TOUCH_LOCKED_VISIBLE: Array[String] = ["settings", "joystick", "fire_right
 # Preset ergonomico por defecto: 2 dedos (pulgares), posiciones normalizadas (0..1)
 const PRESET_TWO_THUMB := {
 	"settings":    {"x": 0.036, "y": 0.068, "scale": 0.86, "opacity": 0.92, "visible": true},
-	"chat":        {"x": 0.098, "y": 0.068, "scale": 0.80, "opacity": 0.80, "visible": true},
-	"scoreboard":  {"x": 0.160, "y": 0.068, "scale": 0.80, "opacity": 0.80, "visible": true},
+	"share_logs":  {"x": 0.090, "y": 0.068, "scale": 0.78, "opacity": 0.88, "visible": true},
+	"chat":        {"x": 0.146, "y": 0.068, "scale": 0.80, "opacity": 0.80, "visible": true},
+	"scoreboard":  {"x": 0.204, "y": 0.068, "scale": 0.80, "opacity": 0.80, "visible": true},
 	"pause":       {"x": 0.960, "y": 0.068, "scale": 0.84, "opacity": 0.88, "visible": true},
 	"joystick":    {"x": 0.145, "y": 0.720, "scale": 1.00, "opacity": 0.85, "visible": true},
 	"fire_left":   {"x": 0.110, "y": 0.435, "scale": 0.92, "opacity": 0.85, "visible": true},
@@ -104,6 +106,7 @@ const PRESET_TWO_THUMB := {
 # Preset avanzado: 4 dedos (garra / claw)
 const PRESET_FOUR_FINGER := {
 	"settings":    {"x": 0.036, "y": 0.068, "scale": 0.82, "opacity": 0.90, "visible": true},
+	"share_logs":  {"x": 0.090, "y": 0.068, "scale": 0.76, "opacity": 0.88, "visible": true},
 	"chat":        {"x": 0.255, "y": 0.068, "scale": 0.76, "opacity": 0.78, "visible": true},
 	"scoreboard":  {"x": 0.315, "y": 0.068, "scale": 0.76, "opacity": 0.78, "visible": true},
 	"pause":       {"x": 0.960, "y": 0.068, "scale": 0.82, "opacity": 0.88, "visible": true},

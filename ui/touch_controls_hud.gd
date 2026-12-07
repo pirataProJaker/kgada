@@ -19,6 +19,7 @@ const SPRINT_LOCK_RATIO := 1.28
 
 const BASE_RADII := {
 	"settings": 22.0,
+	"share_logs": 20.0,
 	"chat": 20.0,
 	"scoreboard": 20.0,
 	"pause": 22.0,
@@ -39,7 +40,7 @@ const BASE_RADII := {
 const CONTROL_DRAW_ORDER: Array[String] = [
 	"joystick", "fire_left", "inventory", "quick_heal",
 	"fire_right", "ads", "jump", "crouch", "reload", "fire_mode",
-	"interact", "weapon_swap", "settings", "chat", "scoreboard", "pause",
+	"interact", "weapon_swap", "settings", "share_logs", "chat", "scoreboard", "pause",
 ]
 
 var _canvas: Control = null
@@ -518,6 +519,8 @@ func _on_control_pressed(cid: String) -> void:
 	match cid:
 		"settings":
 			_open_quick_settings()
+		"share_logs":
+			_share_game_logs()
 		"pause":
 			_trigger_pause()
 		"chat":
@@ -945,6 +948,9 @@ func _draw_action_button(cid: String, c: Vector2, r: float, alpha: float, font: 
 		"settings":
 			bg_col = Color(0.08, 0.12, 0.16, (0.85 if pressed else 0.62) * alpha)
 			border_col = Color(0.56, 0.84, 0.70, 0.82 * alpha)
+		"share_logs":
+			bg_col = Color(0.18, 0.14, 0.06, (0.88 if pressed else 0.68) * alpha)
+			border_col = Color(0.98, 0.78, 0.28, 0.90 * alpha)
 
 	var draw_r := r * (0.93 if pressed else 1.0)
 	_canvas.draw_circle(c, draw_r, bg_col)
@@ -959,6 +965,10 @@ func _draw_action_button(cid: String, c: Vector2, r: float, alpha: float, font: 
 				var ang := float(i) * (TAU / 8.0)
 				var d := Vector2(cos(ang), sin(ang))
 				_canvas.draw_line(c + d * (ir * 0.72), c + d * (ir * 1.18), icon_col, 2.4)
+		"share_logs":
+			var ex_col := Color(1.0, 0.86, 0.36, icon_col.a)
+			_canvas.draw_line(c + Vector2(0.0, -draw_r * 0.46), c + Vector2(0.0, draw_r * 0.14), ex_col, 3.0)
+			_canvas.draw_circle(c + Vector2(0.0, draw_r * 0.38), 2.1, ex_col)
 		"pause":
 			var h := draw_r * 0.42
 			var w := draw_r * 0.22
@@ -1603,3 +1613,105 @@ static func _make_sb(bg: Color, border: Color, bw: int, radius: int) -> StyleBox
 	sb.set_corner_radius_all(radius)
 	sb.set_content_margin_all(8)
 	return sb
+
+
+func _share_game_logs() -> void:
+	var lines := PackedStringArray()
+	lines.append("=== PLAY SECTOR X DIAGNOSTIC LOG ===")
+	lines.append("OS: %s %s | Model: %s" % [OS.get_name(), OS.get_version(), OS.get_model_name()])
+	lines.append("GPU: %s | Vendor: %s | API: %s" % [
+		RenderingServer.get_video_adapter_name(),
+		RenderingServer.get_video_adapter_vendor(),
+		RenderingServer.get_video_adapter_api_version()
+	])
+	lines.append("RendererMobile: %s | IsTouch: %s" % [
+		str(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile", "")),
+		str(InputManager.is_touch_mode)
+	])
+	var ftm := load("res://world/furniture/furniture_texture_manager.gd")
+	if ftm != null:
+		var a2d: Texture2D = ftm.call("get_atlas_2d_texture")
+		var a2d_px := ""
+		if a2d != null:
+			var aimg := a2d.get_image()
+			if aimg != null and not aimg.is_empty():
+				a2d_px = str(aimg.get_pixel(8, 8))
+		lines.append("FurnitureAtlas2D: active=%s tex=%s size=%s px(8,8)=%s" % [
+			str(ftm.call("is_mobile_2d_atlas_active")),
+			str(a2d != null),
+			str(a2d.get_size() if a2d != null else Vector2.ZERO),
+			a2d_px
+		])
+	var smatch := get_tree().get_first_node_in_group("sector_match")
+	if smatch != null:
+		var map_node := smatch.get("map") as Node
+		if map_node != null:
+			var tsec := map_node.get_node_or_null("TerrainSectors")
+			if tsec != null and tsec.get_child_count() > 0:
+				var mi := tsec.get_child(0) as MeshInstance3D
+				var mat := mi.mesh.surface_get_material(0) as ShaderMaterial if mi != null and mi.mesh != null else null
+				var ta := mat.get_shader_parameter("tex_atlas") as Texture2D if mat != null else null
+				var tpx := ""
+				if ta != null:
+					var ti := ta.get_image()
+					if ti != null and not ti.is_empty():
+						tpx = str(ti.get_pixel(8, 8))
+				lines.append("TerrainShader: %s tex_atlas=%s px=%s" % [
+					mat.shader.resource_path if mat != null and mat.shader != null else "null",
+					str(ta.get_size() if ta != null else Vector2.ZERO),
+					tpx
+				])
+
+	var log_path := str(ProjectSettings.get_setting("debug/file_logging/log_path", "user://logs/godot.log"))
+	lines.append("--- GODOT FILTERED LOG (%s) ---" % log_path)
+	if FileAccess.file_exists(log_path):
+		var f := FileAccess.open(log_path, FileAccess.READ)
+		if f != null:
+			var raw_lines := f.get_as_text().split("\n", false)
+			f.close()
+			var head_count := mini(raw_lines.size(), 30)
+			for i in range(head_count):
+				var l := raw_lines[i].strip_edges()
+				if not l.contains("[TIRON") and not l.contains("[SALUD_FPS]"):
+					lines.append(l)
+			lines.append("--- ERRORS / WARNINGS / SHADERS ---")
+			var seen_err: Dictionary = {}
+			var err_lines: Array[String] = []
+			for i in range(head_count, raw_lines.size()):
+				var l := raw_lines[i].strip_edges()
+				if l.is_empty() or l.contains("[TIRON") or l.contains("[SALUD_FPS]"):
+					continue
+				var low := l.to_lower()
+				if low.contains("error") or low.contains("warn") or low.contains("shader") or low.contains("vulkan") or low.contains("spir") or low.contains("pipeline") or low.contains("script") or low.contains("rid") or low.contains("fail") or low.contains("atlas") or low.contains("at:"):
+					if not seen_err.has(l):
+						seen_err[l] = true
+						err_lines.append(l)
+						if err_lines.size() >= 120:
+							break
+			for el in err_lines:
+				lines.append(el)
+	else:
+		lines.append("(godot.log no encontrado)")
+
+	var report := "\n".join(lines)
+	DisplayServer.clipboard_set(report)
+
+	var saved_paths: PackedStringArray = []
+	for p in [
+		"user://play_sector_x_log.txt",
+		OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS).path_join("play_sector_x_log.txt")
+	]:
+		if p.is_empty():
+			continue
+		var out_f := FileAccess.open(p, FileAccess.WRITE)
+		if out_f != null:
+			out_f.store_string(report)
+			out_f.close()
+			saved_paths.append(p)
+
+	var msg := "Log copiado al portapapeles (%d chars) — pégalo en WhatsApp" % report.length()
+	if is_instance_valid(_match_hud) and _match_hud.has_method("show_toast"):
+		_match_hud.call("show_toast", msg, Color(1.0, 0.88, 0.40), 4.0)
+	var chat := get_node_or_null("/root/Chat")
+	if chat != null and chat.has_method("log_message"):
+		chat.log_message("[color=#ffdd66][Logs][/color] %s | Guardado: %s" % [msg, ", ".join(saved_paths)])
