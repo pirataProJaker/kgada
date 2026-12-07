@@ -25,17 +25,41 @@ func refresh() -> void:
 
 
 func _scan_directory(dir_path: String) -> void:
-	var dir := DirAccess.open(dir_path)
-	if dir == null:
-		return
+	var candidates: Dictionary = {}
 
-	dir.list_dir_begin()
-	var file_name := dir.get_next()
-	while file_name != "":
-		if not dir.current_is_dir() and file_name.ends_with(".tres"):
-			_try_register(dir_path.path_join(file_name))
-		file_name = dir.get_next()
-	dir.list_dir_end()
+	if dir_path.begins_with("res://") and ResourceLoader.has_method("list_directory"):
+		for entry in ResourceLoader.list_directory(dir_path):
+			var norm := _normalize_tres_entry(str(entry))
+			if not norm.is_empty():
+				candidates[dir_path.path_join(norm)] = true
+
+	var dir := DirAccess.open(dir_path)
+	if dir != null:
+		dir.list_dir_begin()
+		var file_name := dir.get_next()
+		while file_name != "":
+			if not dir.current_is_dir():
+				var norm := _normalize_tres_entry(file_name)
+				if not norm.is_empty():
+					candidates[dir_path.path_join(norm)] = true
+			file_name = dir.get_next()
+		dir.list_dir_end()
+
+	var sorted_paths := candidates.keys()
+	sorted_paths.sort()
+	for resource_path in sorted_paths:
+		_try_register(str(resource_path))
+
+
+static func _normalize_tres_entry(file_name: String) -> String:
+	var name := file_name
+	if name.ends_with(".remap"):
+		name = name.trim_suffix(".remap")
+	if name.ends_with(".converted.res"):
+		name = name.trim_suffix(".converted.res")
+	if name.ends_with(".tres"):
+		return name
+	return ""
 
 
 func _try_register(resource_path: String) -> void:

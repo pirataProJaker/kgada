@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cv5nfne2dp7af"
 path.s3tc="res://.godot/imported/Garbage_bag.png-61d1aaa04be9055af5b65223476c8ec9.s3tc.ctex"
+path.etc2="res://.godot/imported/Garbage_bag.png-61d1aaa04be9055af5b65223476c8ec9.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/drenaje/Textures/Garbage_bag.png"
-dest_files=["res://.godot/imported/Garbage_bag.png-61d1aaa04be9055af5b65223476c8ec9.s3tc.ctex"]
+dest_files=["res://.godot/imported/Garbage_bag.png-61d1aaa04be9055af5b65223476c8ec9.s3tc.ctex", "res://.godot/imported/Garbage_bag.png-61d1aaa04be9055af5b65223476c8ec9.etc2.ctex"]
 
 [params]
 

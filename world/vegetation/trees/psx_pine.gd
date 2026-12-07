@@ -83,17 +83,16 @@ func _update_ranges() -> void:
 
 
 static func _get_lod1_crown_texture() -> Texture2D:
-	var path1 := TEX_LOD1_CROWN_PATH_1
-	var path2 := TEX_LOD1_CROWN_PATH_2
-	var final_path := path1 if FileAccess.file_exists(path1) else path2
+	for p in [TEX_LOD1_CROWN_PATH_1, TEX_LOD1_CROWN_PATH_2]:
+		if ResourceLoader.exists(p):
+			var res = load(p)
+			if res is Texture2D:
+				return res
+	var final_path := TEX_LOD1_CROWN_PATH_1 if FileAccess.file_exists(TEX_LOD1_CROWN_PATH_1) else TEX_LOD1_CROWN_PATH_2
 	if FileAccess.file_exists(final_path):
 		var img := Image.load_from_file(final_path)
 		if img != null and not img.is_empty():
 			return ImageTexture.create_from_image(img)
-		if ResourceLoader.exists(final_path):
-			var res = load(final_path)
-			if res is Texture2D:
-				return res
 	return null
 
 

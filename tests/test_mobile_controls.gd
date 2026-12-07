@@ -223,6 +223,41 @@ func _initialize() -> void:
 		return
 	print("✓ MobileAimAssist: bloqueo por pared y respeto a fuego amigo OK")
 
+	# 7. Inventario táctil: abrir desde TouchControlsHud y cerrar con botón X o toque fuera
+	var hud_node := root.get_node_or_null("Hud")
+	if hud_node != null:
+		hud_node.call("toggle_inventory_from_touch")
+		await process_frame
+		if not _check(bool(hud_node.call("is_inventory_open")), "Inventario abre correctamente desde botón táctil"):
+			return
+		var close_btn := hud_node.get_node_or_null("InventoryPanel/Panel/CloseButton") as Button
+		if not _check(close_btn != null, "Inventario incluye botón Cerrar (X) para móvil"):
+			return
+		close_btn.pressed.emit()
+		await process_frame
+		if not _check(not bool(hud_node.call("is_inventory_open")), "Botón Cerrar (X) cierra el inventario en táctil"):
+			return
+
+		hud_node.call("toggle_inventory_from_touch")
+		await process_frame
+		var outside_tap := InputEventScreenTouch.new()
+		outside_tap.index = 0
+		outside_tap.pressed = true
+		outside_tap.position = Vector2(4.0, 4.0)
+		hud_node.call("_on_inventory_backdrop_gui_input", outside_tap)
+		await process_frame
+		if not _check(not bool(hud_node.call("is_inventory_open")), "Tocar fuera del panel también cierra el inventario en táctil"):
+			return
+	print("✓ Hud: cierre táctil de inventario (Cerrar X + toque exterior) OK")
+
+	# 8. PSXPine LOD1: debe resolver psx_pine_lod1_crown.png como recurso (no fallback diagonal de LOD0)
+	var pine_script := load("res://world/vegetation/trees/psx_pine.gd")
+	var lod0_mat := pine_script.call("get_lod0_crown_material") as StandardMaterial3D
+	var lod1_mat := pine_script.call("get_lod1_crown_material") as StandardMaterial3D
+	if not _check(lod1_mat != null and lod1_mat.albedo_texture != null and lod1_mat.albedo_texture != lod0_mat.albedo_texture, "PSXPine LOD1 usa psx_pine_lod1_crown.png distinto del LOD0 diagonal"):
+		return
+	print("✓ PSXPine: textura LOD1 vertical distinta de LOD0 OK")
+
 	# Restaurar configuración original del usuario en memoria (sin ensuciar settings.cfg)
 	world_root.queue_free()
 	sm.set("mobile", saved_mobile)

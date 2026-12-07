@@ -10,6 +10,7 @@ class_name SectorForgeBuilder
 ##     carreteras, edificios o cobertura ObjectEngine sin modificar el núcleo.
 
 const TERRAIN_SHADER := preload("res://world/sector_forge/sector_forge_terrain.gdshader")
+const TERRAIN_MOBILE_SHADER := preload("res://world/sector_forge/sector_forge_terrain_mobile.gdshader")
 const PROCEDURAL_TREE_SCRIPT := preload("res://world/procedural_trees/procedural_tree.gd")
 const TACTICAL_LAYER_SCRIPT := preload("res://world/sector_forge/sector_forge_tactical_layer.gd")
 const WEAR_BAKER_SCRIPT := preload("res://world/sector_forge/sector_forge_wear_baker.gd")
@@ -124,8 +125,9 @@ static func build(bp: SectorForgeBlueprint) -> SectorForgeMap:
 
 
 static func _build_terrain_material(bp: SectorForgeBlueprint, wear_tex: Texture2D = null) -> ShaderMaterial:
+	var use_mobile_atlas := OS.has_feature("mobile") or bool(ProjectSettings.get_setting("play_sector_x/force_mobile_2d_atlas", false))
 	var mat := ShaderMaterial.new()
-	mat.shader = TERRAIN_SHADER
+	mat.shader = TERRAIN_MOBILE_SHADER if use_mobile_atlas else TERRAIN_SHADER
 	var b := bp.biome
 
 	var tex_grass := SectorForgeTextures.load_or_fallback(str(b.get("grass_texture", "")), "grass")
@@ -136,20 +138,34 @@ static func _build_terrain_material(bp: SectorForgeBlueprint, wear_tex: Texture2
 	var tex_grass_alt: Texture2D = SectorForgeTextures.load_or_fallback(grass_alt_path, "grass") if not grass_alt_path.is_empty() else tex_grass
 	var tex_forest: Texture2D = SectorForgeTextures.load_or_fallback(forest_path, "grass") if not forest_path.is_empty() else tex_grass
 	var tex_gravel: Texture2D = SectorForgeTextures.load_or_fallback(gravel_path, "dirt") if not gravel_path.is_empty() else tex_dirt
+	var tex_rock := SectorForgeTextures.load_or_fallback(str(b.get("rock_texture", "")), "rock")
+	var tex_pad := SectorForgeTextures.load_or_fallback(str(b.get("pad_texture", "")), "pad")
 
-	mat.set_shader_parameter("tex_grass", tex_grass)
-	mat.set_shader_parameter("tex_grass_alt", tex_grass_alt)
-	mat.set_shader_parameter("tex_forest_floor", tex_forest)
-	mat.set_shader_parameter("tex_dirt", tex_dirt)
-	mat.set_shader_parameter("tex_gravel", tex_gravel)
-	mat.set_shader_parameter("tex_rock", SectorForgeTextures.load_or_fallback(str(b.get("rock_texture", "")), "rock"))
-	mat.set_shader_parameter("tex_pad", SectorForgeTextures.load_or_fallback(str(b.get("pad_texture", "")), "pad"))
+	if use_mobile_atlas:
+		var tiles: Array[Texture2D] = [tex_grass, tex_grass_alt, tex_forest, tex_dirt, tex_gravel, tex_rock, tex_pad]
+		var fallbacks: Array[String] = ["grass", "grass", "grass", "dirt", "dirt", "rock", "pad"]
+		var atlas_img := Image.create(512, 256, false, Image.FORMAT_RGBA8)
+		for ti in tiles.size():
+			var t_img := _extract_terrain_tile_image(tiles[ti], fallbacks[ti], 128)
+			var cx := (ti % 4) * 128
+			var cy := int(ti / 4) * 128
+			atlas_img.blit_rect(t_img, Rect2i(0, 0, 128, 128), Vector2i(cx, cy))
+		mat.set_shader_parameter("tex_atlas", ImageTexture.create_from_image(atlas_img))
+	else:
+		mat.set_shader_parameter("tex_grass", tex_grass)
+		mat.set_shader_parameter("tex_grass_alt", tex_grass_alt)
+		mat.set_shader_parameter("tex_forest_floor", tex_forest)
+		mat.set_shader_parameter("tex_dirt", tex_dirt)
+		mat.set_shader_parameter("tex_gravel", tex_gravel)
+		mat.set_shader_parameter("tex_rock", tex_rock)
+		mat.set_shader_parameter("tex_pad", tex_pad)
+		mat.set_shader_parameter("vertex_snap_precision", float(b.get("vertex_snap_precision", 0.0)))
+
 	mat.set_shader_parameter("uv_scale", float(b.get("uv_scale", 0.14)))
 	mat.set_shader_parameter("forest_uv_scale", float(b.get("forest_uv_scale", 0.16)))
 	mat.set_shader_parameter("gravel_uv_scale", float(b.get("gravel_uv_scale", 0.24)))
 	mat.set_shader_parameter("rock_uv_scale", float(b.get("rock_uv_scale", 0.085)))
 	mat.set_shader_parameter("pad_uv_scale", float(b.get("pad_uv_scale", 0.12)))
-	mat.set_shader_parameter("vertex_snap_precision", float(b.get("vertex_snap_precision", 0.0)))
 	mat.set_shader_parameter("has_water", 1.0 if bp.has_water else 0.0)
 	mat.set_shader_parameter("water_level", bp.water_level)
 	mat.set_shader_parameter("shore_band", float(b.get("shore_height_band", 2.4)))
@@ -593,6 +609,25 @@ static func _build_gameplay_anchors(map: SectorForgeMap, bp: SectorForgeBlueprin
 			m.set_meta("radius", float(cp.get("radius", 18.0)))
 			m.set_meta("display_name", str(cp.get("name", m.name)))
 			map.gameplay_root.add_child(m)
+
+
+static func _extract_terrain_tile_image(tex: Texture2D, fallback_kind: String, tile_sz: int) -> Image:
+	var img: Image = tex.get_image() if tex != null else null
+	if img == null or img.is_empty():
+		var fb := SectorForgeTextures.get_procedural_texture(fallback_kind)
+		img = fb.get_image() if fb != null else null
+	if img == null or img.is_empty():
+		var solid := Image.create(tile_sz, tile_sz, false, Image.FORMAT_RGBA8)
+		solid.fill(Color(0.38, 0.48, 0.30, 1.0))
+		return solid
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	if img.get_width() != tile_sz or img.get_height() != tile_sz:
+		img.resize(tile_sz, tile_sz, Image.INTERPOLATE_NEAREST)
+	return img
 
 
 static func _color_from(arr) -> Color:

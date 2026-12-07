@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bkb5kf3gqjyfo"
 path.s3tc="res://.godot/imported/catskin.png-c5c7fcfff5e2579d4cc0233fade2b08c.s3tc.ctex"
+path.etc2="res://.godot/imported/catskin.png-c5c7fcfff5e2579d4cc0233fade2b08c.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/cat/catskin.png"
-dest_files=["res://.godot/imported/catskin.png-c5c7fcfff5e2579d4cc0233fade2b08c.s3tc.ctex"]
+dest_files=["res://.godot/imported/catskin.png-c5c7fcfff5e2579d4cc0233fade2b08c.s3tc.ctex", "res://.godot/imported/catskin.png-c5c7fcfff5e2579d4cc0233fade2b08c.etc2.ctex"]
 
 [params]
 

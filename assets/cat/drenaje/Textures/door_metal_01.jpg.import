@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bucl8v4gliqc1"
 path.s3tc="res://.godot/imported/door_metal_01.jpg-0e59f05d258171137d78b30be511516b.s3tc.ctex"
+path.etc2="res://.godot/imported/door_metal_01.jpg-0e59f05d258171137d78b30be511516b.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/cat/drenaje/Textures/door_metal_01.jpg"
-dest_files=["res://.godot/imported/door_metal_01.jpg-0e59f05d258171137d78b30be511516b.s3tc.ctex"]
+dest_files=["res://.godot/imported/door_metal_01.jpg-0e59f05d258171137d78b30be511516b.s3tc.ctex", "res://.godot/imported/door_metal_01.jpg-0e59f05d258171137d78b30be511516b.etc2.ctex"]
 
 [params]
 

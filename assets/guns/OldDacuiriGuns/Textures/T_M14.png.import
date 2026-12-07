@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://82mxi0g5kusb"
 path.s3tc="res://.godot/imported/T_M14.png-7f5fb444d2e5ca6e4979f6a263b836eb.s3tc.ctex"
+path.etc2="res://.godot/imported/T_M14.png-7f5fb444d2e5ca6e4979f6a263b836eb.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/guns/OldDacuiriGuns/Textures/T_M14.png"
-dest_files=["res://.godot/imported/T_M14.png-7f5fb444d2e5ca6e4979f6a263b836eb.s3tc.ctex"]
+dest_files=["res://.godot/imported/T_M14.png-7f5fb444d2e5ca6e4979f6a263b836eb.s3tc.ctex", "res://.godot/imported/T_M14.png-7f5fb444d2e5ca6e4979f6a263b836eb.etc2.ctex"]
 
 [params]
 

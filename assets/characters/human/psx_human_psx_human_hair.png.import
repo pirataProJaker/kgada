@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bujpi81gb4ly6"
 path.s3tc="res://.godot/imported/psx_human_psx_human_hair.png-83528d43f0914faafc51947ed18a941b.s3tc.ctex"
+path.etc2="res://.godot/imported/psx_human_psx_human_hair.png-83528d43f0914faafc51947ed18a941b.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/human/psx_human_psx_human_hair.png"
-dest_files=["res://.godot/imported/psx_human_psx_human_hair.png-83528d43f0914faafc51947ed18a941b.s3tc.ctex"]
+dest_files=["res://.godot/imported/psx_human_psx_human_hair.png-83528d43f0914faafc51947ed18a941b.s3tc.ctex", "res://.godot/imported/psx_human_psx_human_hair.png-83528d43f0914faafc51947ed18a941b.etc2.ctex"]
 
 [params]
 

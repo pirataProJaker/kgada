@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ciw5vjvd1glin"
 path.s3tc="res://.godot/imported/concrete_base_03.jpg-e9702fd167c75ad588a659c303b3b403.s3tc.ctex"
+path.etc2="res://.godot/imported/concrete_base_03.jpg-e9702fd167c75ad588a659c303b3b403.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/cat/drenaje/Textures/concrete_base_03.jpg"
-dest_files=["res://.godot/imported/concrete_base_03.jpg-e9702fd167c75ad588a659c303b3b403.s3tc.ctex"]
+dest_files=["res://.godot/imported/concrete_base_03.jpg-e9702fd167c75ad588a659c303b3b403.s3tc.ctex", "res://.godot/imported/concrete_base_03.jpg-e9702fd167c75ad588a659c303b3b403.etc2.ctex"]
 
 [params]
 

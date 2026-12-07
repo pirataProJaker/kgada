@@ -86,37 +86,42 @@ static func _load_config_json() -> void:
 
 ## Escanea una carpeta y registra cualquier imagen PNG, JPG o WEBP no registrada
 static func _scan_folder_for_props(folder_path: String, default_type: String = "floor") -> void:
-	var gpath := ProjectSettings.globalize_path(folder_path)
-	if not DirAccess.dir_exists_absolute(gpath):
-		return
+	var candidates: Dictionary = {}
+	if folder_path.begins_with("res://") and ResourceLoader.has_method("list_directory"):
+		for entry in ResourceLoader.list_directory(folder_path):
+			var fn := str(entry).trim_suffix(".import")
+			if not fn.is_empty() and not fn.ends_with("/"):
+				candidates[fn] = true
 
-	var dir := DirAccess.open(gpath)
-	if dir == null:
-		return
+	var dir := DirAccess.open(folder_path)
+	if dir != null:
+		dir.list_dir_begin()
+		var file_name := dir.get_next()
+		while file_name != "":
+			if not dir.current_is_dir():
+				candidates[file_name.trim_suffix(".import")] = true
+			file_name = dir.get_next()
+		dir.list_dir_end()
 
-	dir.list_dir_begin()
-	var file_name := dir.get_next()
-	while file_name != "":
-		if not dir.current_is_dir():
-			var lower := file_name.to_lower()
-			if lower.ends_with(".png") or lower.ends_with(".jpg") or lower.ends_with(".webp"):
-				var id := file_name.get_basename()
-				if not _props.has(id):
-					var tex_path := folder_path.path_join(file_name)
-					# Auto-calcular aspecto para no deformar
-					var def_size := Vector2(1.75, 1.20)
-					_props[id] = {
-						"name": id.capitalize().replace("_", " "),
-						"type": default_type,
-						"texture": tex_path,
-						"size": def_size,
-						"roughness": 0.90,
-						"metallic": 0.0,
-						"surface_offset": 0.005,
-						"tags": [default_type, "auto_discovered"]
-					}
-		file_name = dir.get_next()
-	dir.list_dir_end()
+	for file_name in candidates.keys():
+		var fn_str := str(file_name)
+		var lower := fn_str.to_lower()
+		if lower.ends_with(".png") or lower.ends_with(".jpg") or lower.ends_with(".webp"):
+			var id := fn_str.get_basename()
+			if not _props.has(id):
+				var tex_path := folder_path.path_join(fn_str)
+				# Auto-calcular aspecto para no deformar
+				var def_size := Vector2(1.75, 1.20)
+				_props[id] = {
+					"name": id.capitalize().replace("_", " "),
+					"type": default_type,
+					"texture": tex_path,
+					"size": def_size,
+					"roughness": 0.90,
+					"metallic": 0.0,
+					"surface_offset": 0.005,
+					"tags": [default_type, "auto_discovered"]
+				}
 
 
 ## Normaliza y valida una entrada de prop
@@ -222,6 +227,8 @@ static func _load_image(path_str: String) -> Image:
 			img = res.get_image()
 
 	if img and not img.is_empty():
+		if img.is_compressed():
+			img.decompress()
 		img.convert(Image.FORMAT_RGBA8)
 		if img.get_width() != TEXTURE_RESOLUTION or img.get_height() != TEXTURE_RESOLUTION:
 			img.resize(TEXTURE_RESOLUTION, TEXTURE_RESOLUTION, Image.INTERPOLATE_LANCZOS)

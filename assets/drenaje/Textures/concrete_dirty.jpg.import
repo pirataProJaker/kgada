@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bdpwyrum53h0l"
 path.s3tc="res://.godot/imported/concrete_dirty.jpg-8e64724c3eab41d62e9eabe0d6603931.s3tc.ctex"
+path.etc2="res://.godot/imported/concrete_dirty.jpg-8e64724c3eab41d62e9eabe0d6603931.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/drenaje/Textures/concrete_dirty.jpg"
-dest_files=["res://.godot/imported/concrete_dirty.jpg-8e64724c3eab41d62e9eabe0d6603931.s3tc.ctex"]
+dest_files=["res://.godot/imported/concrete_dirty.jpg-8e64724c3eab41d62e9eabe0d6603931.s3tc.ctex", "res://.godot/imported/concrete_dirty.jpg-8e64724c3eab41d62e9eabe0d6603931.etc2.ctex"]
 
 [params]
 

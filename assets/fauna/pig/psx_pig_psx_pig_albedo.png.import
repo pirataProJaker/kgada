@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c8gvf2r8dg2yr"
 path.s3tc="res://.godot/imported/psx_pig_psx_pig_albedo.png-5bbe2cde7a775119aabd0f0f1e01e81f.s3tc.ctex"
+path.etc2="res://.godot/imported/psx_pig_psx_pig_albedo.png-5bbe2cde7a775119aabd0f0f1e01e81f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/fauna/pig/psx_pig_psx_pig_albedo.png"
-dest_files=["res://.godot/imported/psx_pig_psx_pig_albedo.png-5bbe2cde7a775119aabd0f0f1e01e81f.s3tc.ctex"]
+dest_files=["res://.godot/imported/psx_pig_psx_pig_albedo.png-5bbe2cde7a775119aabd0f0f1e01e81f.s3tc.ctex", "res://.godot/imported/psx_pig_psx_pig_albedo.png-5bbe2cde7a775119aabd0f0f1e01e81f.etc2.ctex"]
 
 [params]
 

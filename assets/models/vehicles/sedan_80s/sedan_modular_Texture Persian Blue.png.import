@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dxais1d36h57d"
 path.s3tc="res://.godot/imported/sedan_modular_Texture Persian Blue.png-de2680685c930a0587f9ebfc8c84a7a5.s3tc.ctex"
+path.etc2="res://.godot/imported/sedan_modular_Texture Persian Blue.png-de2680685c930a0587f9ebfc8c84a7a5.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/vehicles/sedan_80s/sedan_modular_Texture Persian Blue.png"
-dest_files=["res://.godot/imported/sedan_modular_Texture Persian Blue.png-de2680685c930a0587f9ebfc8c84a7a5.s3tc.ctex"]
+dest_files=["res://.godot/imported/sedan_modular_Texture Persian Blue.png-de2680685c930a0587f9ebfc8c84a7a5.s3tc.ctex", "res://.godot/imported/sedan_modular_Texture Persian Blue.png-de2680685c930a0587f9ebfc8c84a7a5.etc2.ctex"]
 
 [params]
 

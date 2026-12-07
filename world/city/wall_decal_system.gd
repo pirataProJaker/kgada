@@ -103,18 +103,30 @@ static func register_decal(category: String, path_or_image: Variant, auto_rebuil
 
 ## Escanea una carpeta y registra automáticamente todas las imágenes .png que contenga
 static func register_folder(category: String, folder_path: String) -> int:
-	var count: int = 0
+	var candidates: Dictionary = {}
+	if folder_path.begins_with("res://") and ResourceLoader.has_method("list_directory"):
+		for entry in ResourceLoader.list_directory(folder_path):
+			var fn := str(entry).trim_suffix(".import")
+			if not fn.is_empty() and not fn.ends_with("/"):
+				candidates[fn] = true
+
 	var dir := DirAccess.open(folder_path)
-	if dir:
+	if dir != null:
 		dir.list_dir_begin()
-		var file_name = dir.get_next()
+		var file_name := dir.get_next()
 		while file_name != "":
-			if not dir.current_is_dir() and file_name.ends_with(".png"):
-				var full_path = folder_path.path_join(file_name)
-				register_decal(category, full_path, false)
-				count += 1
+			if not dir.current_is_dir():
+				candidates[file_name.trim_suffix(".import")] = true
 			file_name = dir.get_next()
 		dir.list_dir_end()
+
+	var count: int = 0
+	for file_name in candidates.keys():
+		var fn_str := str(file_name)
+		if fn_str.ends_with(".png"):
+			var full_path := folder_path.path_join(fn_str)
+			register_decal(category, full_path, false)
+			count += 1
 	
 	if count > 0:
 		_build_texture_array_and_material()
@@ -230,6 +242,8 @@ static func _build_texture_array_and_material() -> void:
 				img = res.get_image()
 
 		if img and not img.is_empty():
+			if img.is_compressed():
+				img.decompress()
 			img.convert(Image.FORMAT_RGBA8)
 			img.resize(LAYER_RESOLUTION, LAYER_RESOLUTION, Image.INTERPOLATE_LANCZOS)
 			img.generate_mipmaps()

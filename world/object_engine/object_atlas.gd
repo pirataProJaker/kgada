@@ -2073,20 +2073,25 @@ static func _register_military_pillar_kit() -> void:
 
 ## Escanea carpetas de texturas buscando archivos descriptores de regiones (.json)
 static func _scan_folders_for_json_regions(folder_path: String) -> void:
-	var gpath := ProjectSettings.globalize_path(folder_path)
-	if not DirAccess.dir_exists_absolute(gpath):
-		return
-	var dir := DirAccess.open(gpath)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var file_name := dir.get_next()
-	while not file_name.is_empty():
-		if not dir.current_is_dir() and file_name.to_lower().ends_with(".json"):
-			var full_path := folder_path.path_join(file_name)
-			_load_regions_from_json(full_path, file_name.get_basename().to_lower())
-		file_name = dir.get_next()
-	dir.list_dir_end()
+	var candidates: Dictionary = {}
+	if folder_path.begins_with("res://") and ResourceLoader.has_method("list_directory"):
+		for entry in ResourceLoader.list_directory(folder_path):
+			var fn := str(entry)
+			if fn.to_lower().ends_with(".json"):
+				candidates[fn] = true
+	var dir := DirAccess.open(folder_path)
+	if dir != null:
+		dir.list_dir_begin()
+		var file_name := dir.get_next()
+		while not file_name.is_empty():
+			if not dir.current_is_dir() and file_name.to_lower().ends_with(".json"):
+				candidates[file_name] = true
+			file_name = dir.get_next()
+		dir.list_dir_end()
+	for fn in candidates.keys():
+		var fn_str := str(fn)
+		var full_path := folder_path.path_join(fn_str)
+		_load_regions_from_json(full_path, fn_str.get_basename().to_lower())
 
 
 ## Carga y registra dinámicamente regiones semánticas desde un descriptor JSON

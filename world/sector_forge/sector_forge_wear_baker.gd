@@ -36,7 +36,8 @@ static func bake_for_blueprint(bp: SectorForgeBlueprint, hf: SectorForgeHeightfi
 		return {"texture": null, "ms": 0.0, "resolution": 0}
 
 	var t0 := Time.get_ticks_usec()
-	var res := clampi(int(wear_cfg.get("resolution", DEFAULT_RESOLUTION)), 256, 2048)
+	var is_mobile_atlas := OS.has_feature("mobile") or bool(ProjectSettings.get_setting("play_sector_x/force_mobile_2d_atlas", false))
+	var res := clampi(int(wear_cfg.get("resolution", DEFAULT_RESOLUTION)), 256, 1024 if is_mobile_atlas else 2048)
 
 	var baker := new()
 	baker._init_buffer(res, hf.size_x, hf.size_z)
@@ -110,7 +111,10 @@ static func bake_for_blueprint(bp: SectorForgeBlueprint, hf: SectorForgeHeightfi
 		baker._paint_auto_tactical_wear(bp, wear_cfg)
 
 	var img := Image.create_from_data(res, res, false, Image.FORMAT_RG8, baker._buf)
-	img.generate_mipmaps()
+	if is_mobile_atlas:
+		img.convert(Image.FORMAT_RGBA8)
+	else:
+		img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	var ms := float(Time.get_ticks_usec() - t0) / 1000.0
 	return {"texture": tex, "ms": ms, "resolution": res}

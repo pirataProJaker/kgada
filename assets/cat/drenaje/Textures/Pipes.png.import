@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://tah8byxwhfet"
 path.s3tc="res://.godot/imported/Pipes.png-41e66e368ab22b83fb4c73fd20bf9922.s3tc.ctex"
+path.etc2="res://.godot/imported/Pipes.png-41e66e368ab22b83fb4c73fd20bf9922.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/cat/drenaje/Textures/Pipes.png"
-dest_files=["res://.godot/imported/Pipes.png-41e66e368ab22b83fb4c73fd20bf9922.s3tc.ctex"]
+dest_files=["res://.godot/imported/Pipes.png-41e66e368ab22b83fb4c73fd20bf9922.s3tc.ctex", "res://.godot/imported/Pipes.png-41e66e368ab22b83fb4c73fd20bf9922.etc2.ctex"]
 
 [params]
 

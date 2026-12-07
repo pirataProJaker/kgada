@@ -49,17 +49,27 @@ static func get_ground_texture_array() -> Texture2DArray:
 		return _ground_texture_array
 
 	var dir_path := "res://assets/textures/military/"
+	var tile_set: Dictionary = {}
+	if ResourceLoader.has_method("list_directory"):
+		for entry in ResourceLoader.list_directory(dir_path):
+			var fn := str(entry).trim_suffix(".import")
+			if fn.begins_with("military_tile_") and fn.ends_with(".png"):
+				tile_set[fn] = true
 	var dir := DirAccess.open(dir_path)
-	var tile_files: Array[String] = []
 	if dir:
 		dir.list_dir_begin()
 		var file_name := dir.get_next()
 		while file_name != "":
-			if not dir.current_is_dir() and file_name.begins_with("military_tile_") and file_name.ends_with(".png"):
-				tile_files.append(file_name)
+			if not dir.current_is_dir():
+				var fn := file_name.trim_suffix(".import")
+				if fn.begins_with("military_tile_") and fn.ends_with(".png"):
+					tile_set[fn] = true
 			file_name = dir.get_next()
 		dir.list_dir_end()
 
+	var tile_files: Array[String] = []
+	for k in tile_set.keys():
+		tile_files.append(str(k))
 	tile_files.sort()
 
 	var images: Array[Image] = []
@@ -75,6 +85,8 @@ static func get_ground_texture_array() -> Texture2DArray:
 				img = tex.get_image()
 
 		if img and not img.is_empty():
+			if img.is_compressed():
+				img.decompress()
 			img.convert(Image.FORMAT_RGBA8)
 			if img.get_width() != 256 or img.get_height() != 256:
 				img.resize(256, 256, Image.INTERPOLATE_NEAREST)

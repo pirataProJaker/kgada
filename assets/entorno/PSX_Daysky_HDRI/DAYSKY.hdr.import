@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bveod6m568r1m"
 path.bptc="res://.godot/imported/DAYSKY.hdr-fccd03856cd722dff8f3a1025656c972.bptc.ctex"
+path.astc="res://.godot/imported/DAYSKY.hdr-fccd03856cd722dff8f3a1025656c972.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/entorno/PSX_Daysky_HDRI/DAYSKY.hdr"
-dest_files=["res://.godot/imported/DAYSKY.hdr-fccd03856cd722dff8f3a1025656c972.bptc.ctex"]
+dest_files=["res://.godot/imported/DAYSKY.hdr-fccd03856cd722dff8f3a1025656c972.bptc.ctex", "res://.godot/imported/DAYSKY.hdr-fccd03856cd722dff8f3a1025656c972.astc.ctex"]
 
 [params]
 

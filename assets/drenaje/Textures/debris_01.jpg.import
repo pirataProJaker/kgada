@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cufnw2hxi52yl"
 path.s3tc="res://.godot/imported/debris_01.jpg-23e51f0a40e8ecbccf6512989595adcf.s3tc.ctex"
+path.etc2="res://.godot/imported/debris_01.jpg-23e51f0a40e8ecbccf6512989595adcf.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/drenaje/Textures/debris_01.jpg"
-dest_files=["res://.godot/imported/debris_01.jpg-23e51f0a40e8ecbccf6512989595adcf.s3tc.ctex"]
+dest_files=["res://.godot/imported/debris_01.jpg-23e51f0a40e8ecbccf6512989595adcf.s3tc.ctex", "res://.godot/imported/debris_01.jpg-23e51f0a40e8ecbccf6512989595adcf.etc2.ctex"]
 
 [params]
 

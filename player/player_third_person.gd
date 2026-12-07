@@ -37,6 +37,10 @@ func _ready() -> void:
 	_visual_enabled = DisplayServer.get_name() != "headless"
 	if _visual_enabled:
 		_build_human_rig()
+		if not equipped_weapon_id.is_empty() and _weapon_mesh == null:
+			var pending_wid := equipped_weapon_id
+			equipped_weapon_id = ""
+			set_equipped_weapon(pending_wid)
 	_apply_team_tint(current_team_id)
 
 
@@ -111,7 +115,8 @@ func _apply_team_tint(team_id: int) -> void:
 
 
 func set_equipped_weapon(weapon_id: String) -> void:
-	if weapon_id == equipped_weapon_id:
+	var needs_mesh := _visual_enabled and _weapon_socket != null and _weapon_mesh == null and not weapon_id.is_empty()
+	if weapon_id == equipped_weapon_id and not needs_mesh:
 		return
 	equipped_weapon_id = weapon_id
 	equipped_weapon_type = "none"
@@ -123,7 +128,11 @@ func set_equipped_weapon(weapon_id: String) -> void:
 	if weapon_id.is_empty():
 		return
 
-	var obj_reg := get_node_or_null("/root/ObjectRegistry")
+	var obj_reg: Node = get_node_or_null("/root/ObjectRegistry") if is_inside_tree() else null
+	if obj_reg == null:
+		var ml := Engine.get_main_loop() as SceneTree
+		if ml != null and ml.root != null:
+			obj_reg = ml.root.get_node_or_null("ObjectRegistry")
 	var wdef: ObjectDefinition = null
 	if obj_reg != null:
 		wdef = obj_reg.get_by_id(weapon_id)

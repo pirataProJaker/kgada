@@ -9,7 +9,9 @@ extends RefCounted
 ## 4. Registro resiliente por clave semántica con fallback automático sin crasheos.
 
 const FURNITURE_SHADER_PATH: String = "res://assets/building/furniture_multimesh.gdshader"
+const OBJECT_MOBILE_SHADER_PATH: String = "res://world/object_engine/object_engine_mobile.gdshader"
 const TEXTURE_RESOLUTION: int = 512
+const MOBILE_ATLAS_TILE_RES: int = 128
 const PlanarPropsManagerScript = preload("res://world/furniture/planar_props_manager.gd")
 
 const DEFAULT_WOOD_TEXTURES: Dictionary = {
@@ -137,15 +139,23 @@ static var _entries: Dictionary = {} # key -> path_or_image
 static var _keys: Array[String] = []
 static var _layer_map: Dictionary = {} # key -> layer_index
 static var _texture_array: Texture2DArray = null
+static var _atlas_2d_texture: ImageTexture = null
+static var _atlas_2d_cols: int = 16
+static var _atlas_2d_rows: int = 16
 static var _shared_material: ShaderMaterial = null
 static var _rugs_material: ShaderMaterial = null
 
 static var _is_initialized: bool = false
 
 
-## Inicializa el gestor y compila el Texture2DArray universal
+static func is_mobile_2d_atlas_active() -> bool:
+	return OS.has_feature("mobile") or bool(ProjectSettings.get_setting("play_sector_x/force_mobile_2d_atlas", false))
+
+
+## Inicializa el gestor y compila el atlas universal (Texture2DArray en PC / Atlas 2D 128px en móvil)
 static func ensure_initialized() -> void:
-	if _is_initialized and _texture_array != null and _shared_material != null:
+	var has_gpu_tex := (_atlas_2d_texture != null) if is_mobile_2d_atlas_active() else (_texture_array != null)
+	if _is_initialized and has_gpu_tex and _shared_material != null:
 		return
 
 	_entries.clear()
@@ -328,6 +338,16 @@ static func get_texture_array() -> Texture2DArray:
 	return _texture_array
 
 
+## Retorna el Atlas 2D compacto (128x128 por tile) para GPUs móviles Vulkan
+static func get_atlas_2d_texture() -> Texture2D:
+	ensure_initialized()
+	return _atlas_2d_texture
+
+
+static func get_atlas_2d_grid() -> Vector2i:
+	return Vector2i(_atlas_2d_cols, _atlas_2d_rows)
+
+
 ## Alias público para asegurar inicialización del atlas
 static func init_manager() -> void:
 	ensure_initialized()
@@ -355,24 +375,32 @@ static func get_rug_count() -> int:
 
 ## Escanea una carpeta del proyecto y auto-registra cualquier archivo nuevo (.png, .jpg, .webp)
 static func _scan_folder_for_textures(folder_path: String) -> void:
-	var gpath := ProjectSettings.globalize_path(folder_path)
-	if not DirAccess.dir_exists_absolute(gpath):
-		return
-	var dir := DirAccess.open(gpath)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var file_name := dir.get_next()
-	while not file_name.is_empty():
-		if not dir.current_is_dir():
-			var lower := file_name.to_lower()
-			if (lower.ends_with(".png") or lower.ends_with(".jpg") or lower.ends_with(".webp")) and not lower.ends_with(".import"):
-				if not lower.contains("raw") and not lower.contains("_original"):
-					var id := file_name.get_basename().to_lower()
-					if not _entries.has(id):
-						_entries[id] = folder_path.path_join(file_name)
-		file_name = dir.get_next()
-	dir.list_dir_end()
+	var candidates: Dictionary = {}
+	if folder_path.begins_with("res://") and ResourceLoader.has_method("list_directory"):
+		for entry in ResourceLoader.list_directory(folder_path):
+			var fn := str(entry).trim_suffix(".import")
+			if fn.is_empty() or fn.ends_with("/"):
+				continue
+			candidates[fn] = true
+
+	var dir := DirAccess.open(folder_path)
+	if dir != null:
+		dir.list_dir_begin()
+		var file_name := dir.get_next()
+		while not file_name.is_empty():
+			if not dir.current_is_dir():
+				candidates[file_name.trim_suffix(".import")] = true
+			file_name = dir.get_next()
+		dir.list_dir_end()
+
+	for file_name in candidates.keys():
+		var fn_str := str(file_name)
+		var lower := fn_str.to_lower()
+		if lower.ends_with(".png") or lower.ends_with(".jpg") or lower.ends_with(".webp"):
+			if not lower.contains("raw") and not lower.contains("_original"):
+				var id := fn_str.get_basename().to_lower()
+				if not _entries.has(id):
+					_entries[id] = folder_path.path_join(fn_str)
 
 
 ## Reconstruye el Texture2DArray y refresca el material compartido
@@ -396,6 +424,9 @@ static func _rebuild_array() -> void:
 	sorted_keys.append_array(other_keys)
 
 	var is_headless := DisplayServer.get_name() == "headless"
+	var use_mobile_2d := is_mobile_2d_atlas_active()
+	var target_res := MOBILE_ATLAS_TILE_RES if use_mobile_2d else TEXTURE_RESOLUTION
+	var want_mipmaps := not use_mobile_2d
 	var images: Array[Image] = []
 	if is_headless:
 		var tiny := Image.create(4, 4, false, Image.FORMAT_RGBA8)
@@ -407,22 +438,58 @@ static func _rebuild_array() -> void:
 	else:
 		for key in sorted_keys:
 			var path_val = _entries[key]
-			var img := _load_and_normalize_image(path_val)
+			var img := _load_and_normalize_image(path_val, target_res, want_mipmaps)
 			if img != null:
 				var layer_idx := images.size()
 				images.append(img)
 				_keys.append(key)
 				_layer_map[key] = layer_idx
 			else:
-				print("[FurnitureTextureManager] Advertencia: Textura '%s' (%s) no encontrada o eliminada. Omitiendo del Texture2DArray." % [key, str(path_val)])
+				print("[FurnitureTextureManager] Advertencia: Textura '%s' (%s) no encontrada o eliminada. Omitiendo." % [key, str(path_val)])
 
 	if images.is_empty():
-		var dummy := Image.create(TEXTURE_RESOLUTION, TEXTURE_RESOLUTION, true, Image.FORMAT_RGBA8)
+		var dummy := Image.create(target_res, target_res, want_mipmaps, Image.FORMAT_RGBA8)
 		dummy.fill(Color(0.68, 0.48, 0.32, 1.0))
-		dummy.generate_mipmaps()
+		if want_mipmaps:
+			dummy.generate_mipmaps()
 		images.append(dummy)
 		_keys.append("default")
 		_layer_map["default"] = 0
+
+	if use_mobile_2d:
+		var count := images.size()
+		var cols := 16
+		var rows := maxi(16, int(ceil(float(count) / float(cols))))
+		var tile := 4 if is_headless else MOBILE_ATLAS_TILE_RES
+		var atlas_img := Image.create(cols * tile, rows * tile, false, Image.FORMAT_RGBA8)
+		for idx in count:
+			var cx := idx % cols
+			var cy := int(idx / cols)
+			atlas_img.blit_rect(images[idx], Rect2i(0, 0, tile, tile), Vector2i(cx * tile, cy * tile))
+		_atlas_2d_cols = cols
+		_atlas_2d_rows = rows
+		_atlas_2d_texture = ImageTexture.create_from_image(atlas_img)
+		_texture_array = null
+
+		var mshader := load(OBJECT_MOBILE_SHADER_PATH) as Shader
+		if mshader:
+			_shared_material = ShaderMaterial.new()
+			_shared_material.shader = mshader
+			_shared_material.set_shader_parameter("atlas_texture", _atlas_2d_texture)
+			_shared_material.set_shader_parameter("atlas_cols", float(_atlas_2d_cols))
+			_shared_material.set_shader_parameter("atlas_rows", float(_atlas_2d_rows))
+			_shared_material.set_shader_parameter("tile_px", float(tile))
+			_shared_material.set_shader_parameter("uv_scale", 1.0)
+			_shared_material.set_shader_parameter("default_roughness", 0.55)
+			_shared_material.set_shader_parameter("default_metallic", 0.05)
+
+		if is_headless:
+			print("[FurnitureTextureManager] ✓ Modo headless ligero: %d claves mapeadas a atlas 2D móvil." % _keys.size())
+		else:
+			print("[FurnitureTextureManager] ✓ Atlas 2D móvil (%dx%d px): %d capas en ~%d MB VRAM." % [
+				cols * tile, rows * tile, _keys.size(), int((cols * tile * rows * tile * 4) / (1024 * 1024))
+			])
+		return
 
 	var tex_arr := Texture2DArray.new()
 	var err := tex_arr.create_from_images(images)
@@ -452,7 +519,7 @@ static func _rebuild_array() -> void:
 
 
 ## Carga y normaliza una imagen a tamaño estándar preservando pixel art
-static func _load_and_normalize_image(path_or_image: Variant) -> Image:
+static func _load_and_normalize_image(path_or_image: Variant, target_res: int = TEXTURE_RESOLUTION, want_mipmaps: bool = true) -> Image:
 	var img: Image = null
 
 	if path_or_image is Image:
@@ -468,12 +535,15 @@ static func _load_and_normalize_image(path_or_image: Variant) -> Image:
 				img = res.get_image()
 
 	if img and not img.is_empty():
+		if img.is_compressed():
+			img.decompress()
 		img.convert(Image.FORMAT_RGBA8)
-		if img.get_width() != TEXTURE_RESOLUTION or img.get_height() != TEXTURE_RESOLUTION:
+		if img.get_width() != target_res or img.get_height() != target_res:
 			# Para texturas pixel art (<= 256px), interpolación NEAREST para máxima nitidez PSX
 			var interp := Image.INTERPOLATE_NEAREST if img.get_width() <= 256 else Image.INTERPOLATE_LANCZOS
-			img.resize(TEXTURE_RESOLUTION, TEXTURE_RESOLUTION, interp)
-		img.generate_mipmaps()
+			img.resize(target_res, target_res, interp)
+		if want_mipmaps:
+			img.generate_mipmaps()
 		return img
 
 	return null

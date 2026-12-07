@@ -15,16 +15,17 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specula
 
 uniform sampler2DArray texture_array : source_color, filter_nearest, repeat_enable;
 uniform float uv_scale : hint_range(0.1, 10.0) = 1.0;
+uniform float atlas_tex_size = 128.0;
 uniform float default_roughness : hint_range(0.0, 1.0) = 0.75;
 uniform float default_metallic : hint_range(0.0, 1.0) = 0.0;
 
-varying flat int v_layer;
+varying float v_layer_f;
 varying float v_roughness;
 varying float v_metallic;
 varying vec4 v_uv_rect; // (min_x, min_y, size_x, size_y)
 
 void vertex() {
-	v_layer = int(round(COLOR.r * 255.0)) + int(round(COLOR.a * 255.0)) * 256;
+	v_layer_f = float(int(round(COLOR.r * 255.0)) + int(round(COLOR.a * 255.0)) * 256);
 	v_roughness = COLOR.g > 0.001 ? COLOR.g : default_roughness;
 	v_metallic = COLOR.b;
 
@@ -44,8 +45,8 @@ void fragment() {
 	// para prevenir sangrado por filtrado o mipmaps en los bordes del sprite
 	if (v_uv_rect.z < 0.9999 || v_uv_rect.w < 0.9999) {
 		vec2 local_uv = clamp(UV, vec2(0.0), vec2(1.0));
-		vec2 tex_size = vec2(textureSize(texture_array, 0).xy);
-		vec2 half_texel = vec2(0.5) / max(tex_size, vec2(1.0));
+		vec2 tex_size = vec2(max(atlas_tex_size, 16.0));
+		vec2 half_texel = vec2(0.5) / tex_size;
 		vec2 uv_min = v_uv_rect.xy + half_texel;
 		vec2 uv_max = v_uv_rect.xy + v_uv_rect.zw - half_texel;
 		mapped_uv = clamp(v_uv_rect.xy + local_uv * v_uv_rect.zw, uv_min, uv_max);
@@ -54,7 +55,7 @@ void fragment() {
 		mapped_uv = local_uv;
 	}
 
-	vec3 tex_col = texture(texture_array, vec3(mapped_uv, float(v_layer))).rgb;
+	vec3 tex_col = texture(texture_array, vec3(mapped_uv, floor(v_layer_f + 0.5))).rgb;
 
 	ALBEDO = tex_col;
 	ROUGHNESS = v_roughness;

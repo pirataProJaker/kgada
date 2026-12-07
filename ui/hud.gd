@@ -14,6 +14,8 @@ const SLOT_SIZE := 56
 
 @onready var hotbar_slots_container: HBoxContainer = $Hotbar/Slots
 @onready var inventory_panel: Control = $InventoryPanel
+@onready var inventory_box: Panel = $InventoryPanel/Panel
+@onready var inventory_close_btn: Button = $InventoryPanel/Panel/CloseButton
 @onready var inventory_grid: GridContainer = $InventoryPanel/Panel/Grid
 @onready var cursor_label: Label = $CursorLabel
 
@@ -33,6 +35,9 @@ var touch_hud: CanvasLayer = null
 func _ready() -> void:
 	inventory_panel.visible = false
 	cursor_label.visible = false
+	if is_instance_valid(inventory_close_btn):
+		inventory_close_btn.pressed.connect(_on_inventory_close_pressed)
+	inventory_panel.gui_input.connect(_on_inventory_backdrop_gui_input)
 	if DisplayServer.get_name() != "headless":
 		var ch := CombatHudScript.new()
 		ch.name = "CombatHud"
@@ -70,6 +75,33 @@ func is_inventory_open() -> bool:
 func toggle_inventory_from_touch() -> void:
 	if _inventory != null:
 		_toggle_inventory()
+
+
+func _on_inventory_close_pressed() -> void:
+	if _inventory_open:
+		_toggle_inventory()
+
+
+func _on_inventory_backdrop_gui_input(event: InputEvent) -> void:
+	if not _inventory_open:
+		return
+	var tapped := false
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		tapped = st.pressed
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		tapped = mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and mb.device != InputEvent.DEVICE_ID_EMULATION
+	if not tapped:
+		return
+	var pos := Vector2.ZERO
+	if event is InputEventScreenTouch:
+		pos = (event as InputEventScreenTouch).position
+	elif event is InputEventMouseButton:
+		pos = (event as InputEventMouseButton).position
+	if not is_instance_valid(inventory_box) or not inventory_box.get_global_rect().has_point(pos):
+		_toggle_inventory()
+		get_viewport().set_input_as_handled()
 
 
 func _process(_delta: float) -> void:

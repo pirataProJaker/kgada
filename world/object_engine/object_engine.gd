@@ -13,6 +13,7 @@ const ObjectPrimitivesScript = preload("res://world/object_engine/object_primiti
 const ObjectBuilderScript = preload("res://world/object_engine/object_builder.gd")
 const FurnitureTextureManagerScript = preload("res://world/furniture/furniture_texture_manager.gd")
 const OBJECT_SHADER: Shader = preload("res://world/object_engine/object_engine.gdshader")
+const OBJECT_MOBILE_SHADER: Shader = preload("res://world/object_engine/object_engine_mobile.gdshader")
 
 @export var generate_collisions: bool = true
 @export var default_roughness: float = 0.75
@@ -394,11 +395,23 @@ func _init_shared_material() -> void:
 	if _shared_material != null:
 		return
 
-	# Asegurar que el FurnitureTextureManager tenga inicializado el Texture2DArray
+	# Asegurar que el FurnitureTextureManager tenga inicializado el atlas
 	FurnitureTextureManagerScript.init_manager()
 
 	_shared_material = ShaderMaterial.new()
+	if FurnitureTextureManagerScript.is_mobile_2d_atlas_active():
+		var grid := FurnitureTextureManagerScript.get_atlas_2d_grid()
+		_shared_material.shader = OBJECT_MOBILE_SHADER
+		_shared_material.set_shader_parameter("atlas_texture", FurnitureTextureManagerScript.get_atlas_2d_texture())
+		_shared_material.set_shader_parameter("atlas_cols", float(grid.x))
+		_shared_material.set_shader_parameter("atlas_rows", float(grid.y))
+		_shared_material.set_shader_parameter("tile_px", float(FurnitureTextureManagerScript.MOBILE_ATLAS_TILE_RES))
+		_shared_material.set_shader_parameter("default_roughness", default_roughness)
+		_shared_material.set_shader_parameter("default_metallic", default_metallic)
+		return
+
 	_shared_material.shader = OBJECT_SHADER
 	_shared_material.set_shader_parameter("texture_array", FurnitureTextureManagerScript.get_texture_array())
+	_shared_material.set_shader_parameter("atlas_tex_size", float(FurnitureTextureManagerScript.TEXTURE_RESOLUTION))
 	_shared_material.set_shader_parameter("default_roughness", default_roughness)
 	_shared_material.set_shader_parameter("default_metallic", default_metallic)

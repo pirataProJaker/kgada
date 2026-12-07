@@ -218,19 +218,31 @@ static func register_decal(category: String, key: String, path_or_image: Variant
 
 ## Registra automáticamente todos los archivos PNG de una carpeta en una categoría
 static func register_decal_folder(category: String, folder_path: String) -> int:
-	var count := 0
+	var candidates: Dictionary = {}
+	if folder_path.begins_with("res://") and ResourceLoader.has_method("list_directory"):
+		for entry in ResourceLoader.list_directory(folder_path):
+			var fn := str(entry).trim_suffix(".import")
+			if not fn.is_empty() and not fn.ends_with("/"):
+				candidates[fn] = true
+
 	var dir := DirAccess.open(folder_path)
-	if dir:
+	if dir != null:
 		dir.list_dir_begin()
 		var file_name := dir.get_next()
 		while file_name != "":
-			if not dir.current_is_dir() and file_name.ends_with(".png"):
-				var key := file_name.get_basename()
-				var full_path := folder_path.path_join(file_name)
-				register_decal(category, key, full_path, false)
-				count += 1
+			if not dir.current_is_dir():
+				candidates[file_name.trim_suffix(".import")] = true
 			file_name = dir.get_next()
 		dir.list_dir_end()
+
+	var count := 0
+	for file_name in candidates.keys():
+		var fn_str := str(file_name)
+		if fn_str.ends_with(".png"):
+			var key := fn_str.get_basename()
+			var full_path := folder_path.path_join(fn_str)
+			register_decal(category, key, full_path, false)
+			count += 1
 
 	if count > 0:
 		_rebuild_decals_array()
@@ -422,6 +434,8 @@ static func _load_and_normalize_image(path_or_image: Variant) -> Image:
 				img = res.get_image()
 
 	if img and not img.is_empty():
+		if img.is_compressed():
+			img.decompress()
 		img.convert(Image.FORMAT_RGBA8)
 		if img.get_width() != TEXTURE_RESOLUTION or img.get_height() != TEXTURE_RESOLUTION:
 			img.resize(TEXTURE_RESOLUTION, TEXTURE_RESOLUTION, Image.INTERPOLATE_LANCZOS)
