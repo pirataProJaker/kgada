@@ -58,6 +58,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	_attack()
 
 
+func try_attack_from_touch() -> bool:
+	if _cooldown > 0.0 or _inventory == null or _inventory.get_selected_definition() != null:
+		return false
+	if not InputManager.is_gameplay_active():
+		return false
+	_attack()
+	return true
+
+
 func _attack() -> void:
 	_cooldown = ATTACK_COOLDOWN
 	if _player.has_method("emit_noise"):

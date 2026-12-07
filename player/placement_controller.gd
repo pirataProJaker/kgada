@@ -50,6 +50,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			_place()
 
 
+func try_place_from_touch() -> bool:
+	if _ghost == null or not _is_valid_placement or not InputManager.is_gameplay_active():
+		return false
+	_place()
+	return true
+
+
 func _rebuild_ghost(definition: ObjectDefinition) -> void:
 	_clear_ghost()
 	_ghost_definition = definition

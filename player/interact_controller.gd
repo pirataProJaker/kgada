@@ -26,13 +26,39 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	var pressed := Input.is_physical_key_pressed(SettingsManager.get_key("interact"))
-	var just_pressed := pressed and not _was_interact_pressed
+	var pc_just := pressed and not _was_interact_pressed
 	_was_interact_pressed = pressed
-	if not just_pressed:
+	var touch_just := InputManager.is_touch_mode and InputManager.consume_touch_interact_just_pressed()
+	if not pc_just and not touch_just:
 		return
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if not InputManager.is_gameplay_active():
 		return
 	_try_interact()
+
+
+## Devuelve el texto contextual si el jugador está mirando un objeto interactuable (usado por HUD táctil).
+func get_current_interactable_prompt() -> String:
+	if _player == null or not is_instance_valid(_player):
+		return ""
+	var camera: Camera3D = _player.camera
+	if camera == null:
+		return ""
+	var w3d := _player.get_world_3d()
+	if w3d == null:
+		return ""
+	var from := camera.global_position
+	var to := from - camera.global_transform.basis.z * INTERACT_RANGE
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.exclude = [_player.get_rid()]
+	var result := w3d.direct_space_state.intersect_ray(query)
+	if result.is_empty():
+		return ""
+	var collider = result["collider"]
+	if collider != null and collider.has_method("interact"):
+		if collider.has_method("get_prompt_text"):
+			return str(collider.call("get_prompt_text"))
+		return "Interactuar"
+	return ""
 
 
 func _try_interact() -> void:

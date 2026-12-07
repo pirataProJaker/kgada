@@ -27,13 +27,19 @@ extends Control
 @onready var vsync_check: CheckButton = $Panel/VBox/Content/GraphicsPanel/VsyncRow/VsyncCheck
 @onready var shadows_option: OptionButton = $Panel/VBox/Content/GraphicsPanel/ShadowsRow/ShadowsOption
 
+const TouchControlsHudScript = preload("res://ui/touch_controls_hud.gd")
+
 var _awaiting_key: String = ""
+var _mobile_tab: Button = null
+var _mobile_panel: VBoxContainer = null
+var _mobile_scroll_vbox: VBoxContainer = null
 
 
 func _ready() -> void:
-	controls_tab.pressed.connect(func(): _show_tab(true))
-	graphics_tab.pressed.connect(func(): _show_tab(false))
+	controls_tab.pressed.connect(func(): _show_tab_id("controls"))
+	graphics_tab.pressed.connect(func(): _show_tab_id("graphics"))
 	back_button.pressed.connect(_on_back_pressed)
+	_build_mobile_tab()
 
 	# Conectar botones de teclas
 	for action in key_buttons.keys():
@@ -56,7 +62,75 @@ func _ready() -> void:
 
 	_refresh_controls()
 	_refresh_graphics()
-	_show_tab(true)
+	_refresh_mobile()
+	_show_tab_id("mobile" if InputManager.is_touch_mode else "controls")
+
+
+func _build_mobile_tab() -> void:
+	var tabs := get_node_or_null("Panel/VBox/Tabs") as HBoxContainer
+	var content := get_node_or_null("Panel/VBox/Content") as Control
+	if tabs == null or content == null:
+		return
+
+	_mobile_tab = Button.new()
+	_mobile_tab.name = "MobileTab"
+	_mobile_tab.toggle_mode = true
+	_mobile_tab.text = "Movil / Tactil"
+	_mobile_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mobile_tab.pressed.connect(func(): _show_tab_id("mobile"))
+	tabs.add_child(_mobile_tab)
+
+	_mobile_panel = VBoxContainer.new()
+	_mobile_panel.name = "MobilePanel"
+	_mobile_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_mobile_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_mobile_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_mobile_panel.add_theme_constant_override("separation", 8)
+	_mobile_panel.visible = false
+	content.add_child(_mobile_panel)
+
+	var top_btns := HBoxContainer.new()
+	top_btns.add_theme_constant_override("separation", 8)
+	_mobile_panel.add_child(top_btns)
+
+	var btn_edit := Button.new()
+	btn_edit.text = "Mover / Editar botones táctiles"
+	btn_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_edit.custom_minimum_size = Vector2(0, 38)
+	var esb := StyleBoxFlat.new()
+	esb.bg_color = Color(0.18, 0.52, 0.30, 1.0)
+	esb.border_color = Color(0.50, 0.96, 0.64, 1.0)
+	esb.set_border_width_all(1)
+	esb.set_corner_radius_all(5)
+	btn_edit.add_theme_stylebox_override("normal", esb)
+	btn_edit.pressed.connect(func() -> void:
+		SettingsManager.request_touch_editor()
+	)
+	top_btns.add_child(btn_edit)
+
+	var btn_rst := Button.new()
+	btn_rst.text = "Restablecer"
+	btn_rst.custom_minimum_size = Vector2(115, 38)
+	btn_rst.pressed.connect(func() -> void:
+		SettingsManager.reset_mobile_settings()
+		_refresh_mobile()
+	)
+	top_btns.add_child(btn_rst)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_mobile_panel.add_child(scroll)
+
+	_mobile_scroll_vbox = VBoxContainer.new()
+	_mobile_scroll_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mobile_scroll_vbox.add_theme_constant_override("separation", 7)
+	scroll.add_child(_mobile_scroll_vbox)
+
+
+func _refresh_mobile() -> void:
+	if _mobile_scroll_vbox != null:
+		TouchControlsHudScript.build_mobile_settings_controls(_mobile_scroll_vbox, true)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -71,12 +145,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-## Muestra la pestana de controles (true) o graficos (false).
+## Muestra la pestaña indicada: "controls", "graphics" o "mobile".
+func _show_tab_id(tab_id: String) -> void:
+	var is_ctrl := (tab_id == "controls")
+	var is_gfx := (tab_id == "graphics")
+	var is_mob := (tab_id == "mobile")
+	controls_panel.visible = is_ctrl
+	graphics_panel.visible = is_gfx
+	if _mobile_panel != null:
+		_mobile_panel.visible = is_mob
+	controls_tab.button_pressed = is_ctrl
+	graphics_tab.button_pressed = is_gfx
+	if _mobile_tab != null:
+		_mobile_tab.button_pressed = is_mob
+	if is_mob:
+		_refresh_mobile()
+
+
 func _show_tab(show_controls: bool) -> void:
-	controls_panel.visible = show_controls
-	graphics_panel.visible = not show_controls
-	controls_tab.button_pressed = show_controls
-	graphics_tab.button_pressed = not show_controls
+	_show_tab_id("controls" if show_controls else "graphics")
 
 
 ## Refresca los botones de teclas con la configuracion actual.

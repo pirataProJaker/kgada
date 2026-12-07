@@ -43,6 +43,7 @@ const LADDER_MANTLE_REACH := 0.55
 const PlayerHitboxesScript = preload("res://player/player_hitboxes.gd")
 const ThirdPersonScript = preload("res://player/player_third_person.gd")
 const ConsumableCtrlScript = preload("res://player/consumable_controller.gd")
+const MobileAimAssistScript = preload("res://player/mobile_aim_assist.gd")
 
 enum Posture {
 	STAND = 0,
@@ -64,6 +65,7 @@ enum Posture {
 var hitboxes: PlayerHitboxesScript = null
 var third_person: ThirdPersonScript = null
 var consumable_controller: ConsumableCtrlScript = null
+var mobile_aim_assist: MobileAimAssistScript = null
 
 var _spawn_position: Vector3
 var _was_jump_key_pressed := false
@@ -145,9 +147,18 @@ func _ready() -> void:
 	consumable_controller.name = "ConsumableController"
 	add_child(consumable_controller)
 
+	mobile_aim_assist = MobileAimAssistScript.new()
+	mobile_aim_assist.name = "MobileAimAssist"
+	add_child(mobile_aim_assist)
+
 	add_to_group("local_player")
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if InputManager.is_touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	InputManager.look_input.connect(_apply_look)
+	if InputManager.has_signal("input_mode_changed"):
+		InputManager.input_mode_changed.connect(_on_input_mode_changed)
 
 
 func _is_real_net_server() -> bool:
@@ -159,7 +170,24 @@ func _is_real_net_server() -> bool:
 	)
 
 
+func _on_input_mode_changed(is_touch: bool) -> void:
+	if not is_multiplayer_authority():
+		return
+	if is_touch:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif not get_tree().paused and (Chat == null or not Chat.is_open()):
+		var hud := get_node_or_null("/root/Hud")
+		var inv_open := hud != null and hud.has_method("is_inventory_open") and bool(hud.call("is_inventory_open"))
+		if not inv_open:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 func _exit_tree() -> void:
+	if is_multiplayer_authority():
+		if InputManager.look_input.is_connected(_apply_look):
+			InputManager.look_input.disconnect(_apply_look)
+		if InputManager.has_signal("input_mode_changed") and InputManager.input_mode_changed.is_connected(_on_input_mode_changed):
+			InputManager.input_mode_changed.disconnect(_on_input_mode_changed)
 	var bm := get_node_or_null("/root/BallisticsManager")
 	if bm != null:
 		bm.unregister_shooter(get_multiplayer_authority())
@@ -174,6 +202,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+		if InputManager.is_touch_mode:
+			return
 		if Chat != null and Chat.is_open():
 			return
 		if not get_tree().paused:
@@ -218,15 +248,17 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var move_input := InputManager.get_movement_vector()
-	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var is_touch := InputManager.is_touch_mode
+	var active_input := InputManager.is_gameplay_active()
+	var captured := (not is_touch) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	var is_aiming: bool = weapon_controller != null and weapon_controller.has_method("is_aiming") and weapon_controller.is_aiming()
 
-	# Postura agachado (Ctrl o C)
-	var want_crouch := _manual_crouch_override or (captured and (Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C)))
+	# Postura agachado (Ctrl/C en PC o botón agacharse en móvil)
+	var want_crouch := _manual_crouch_override or (captured and (Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C))) or (is_touch and active_input and InputManager.touch_crouch_active)
 	_update_crouch_state(want_crouch, delta)
 
-	# Sprint (Shift avanzando, no agachado, no apuntando, con estamina)
-	var want_sprint := _manual_sprint_override or (captured and Input.is_physical_key_pressed(KEY_SHIFT))
+	# Sprint (Shift en PC o auto-sprint al empujar joystick en móvil)
+	var want_sprint := _manual_sprint_override or (captured and Input.is_physical_key_pressed(KEY_SHIFT)) or (is_touch and active_input and InputManager.touch_sprint_requested)
 	var moving_forward := move_input.y < -0.15 or (move_input.length_squared() > 0.05 and _manual_sprint_override)
 	if want_sprint and moving_forward and not _is_crouching and not is_aiming and not stats.is_leg_slowed() and stats.can_sprint():
 		_is_sprinting = stats.consume_stamina(SPRINT_STAMINA_DRAIN * delta)
@@ -257,9 +289,9 @@ func _physics_process(delta: float) -> void:
 	velocity.x = move_dir.x * target_speed
 	velocity.z = move_dir.z * target_speed
 
-	# Salto con costo de estamina
+	# Salto con costo de estamina (teclado PC o botón táctil)
 	var jump_key_pressed := captured and Input.is_physical_key_pressed(KEY_SPACE)
-	var jump_just_pressed := jump_key_pressed and not _was_jump_key_pressed
+	var jump_just_pressed := (jump_key_pressed and not _was_jump_key_pressed) or (is_touch and active_input and InputManager.consume_touch_jump_just_pressed())
 	_was_jump_key_pressed = jump_key_pressed
 
 	var was_on_floor := is_on_floor()
@@ -326,6 +358,8 @@ func _tick_dead_state(delta: float) -> void:
 		_respawn_timer = maxf(_respawn_timer - delta, 0.0)
 		if _respawn_timer <= 0.0 and auto_respawn:
 			respawn()
+	elif auto_respawn and InputManager.is_touch_mode and InputManager.consume_touch_respawn_just_pressed():
+		respawn()
 
 
 func ladder_enter(top_y: float = 0.0) -> void:

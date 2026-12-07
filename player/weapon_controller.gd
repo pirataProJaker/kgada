@@ -95,8 +95,12 @@ func _process(delta: float) -> void:
 	if weapon != _equipped_weapon:
 		_on_equipped_changed(weapon)
 
-	var rmb_held := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	_is_aiming = _equipped_weapon != null and not _is_reloading and (rmb_held or _manual_aim_override)
+	var im := get_node_or_null("/root/InputManager")
+	var is_touch := im != null and bool(im.is_touch_mode)
+	var active_touch := is_touch and bool(im.call("is_gameplay_active"))
+	var rmb_held := (not is_touch) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var touch_ads := active_touch and (bool(im.touch_ads_active) or bool(im.touch_ads_fire_held))
+	_is_aiming = _equipped_weapon != null and not _is_reloading and (rmb_held or touch_ads or _manual_aim_override)
 	if _arms != null:
 		_arms.set_aiming(_is_aiming)
 
@@ -115,14 +119,28 @@ func _process(delta: float) -> void:
 	if _bloom_deg > 0.0:
 		_bloom_deg = bm.step_bloom(_bloom_deg, bloom_decay, delta) if bm != null else maxf(_bloom_deg - bloom_decay * delta, 0.0)
 
+	if active_touch and _equipped_weapon != null:
+		if bool(im.call("consume_touch_fire_mode_just_pressed")):
+			toggle_fire_mode()
+		if bool(im.call("consume_touch_reload_just_pressed")):
+			_try_reload()
+
 	if _is_reloading:
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:
 			_finish_reload()
-	elif _equipped_weapon != null and is_auto_mode() \
+	elif _equipped_weapon != null:
+		var pc_auto := (not is_touch) and is_auto_mode() \
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
-			and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		_try_fire()
+			and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		var touch_tap := active_touch and bool(im.call("consume_touch_fire_just_pressed"))
+		var touch_auto := active_touch and is_auto_mode() and bool(im.touch_fire_held)
+		if pc_auto or touch_tap or touch_auto:
+			_try_fire()
+		elif active_touch and get_ammo() <= 0 and get_reserve_ammo() > 0:
+			var sm := get_node_or_null("/root/SettingsManager")
+			if sm == null or bool(sm.call("get_mobile_setting", "auto_reload", true)):
+				_try_reload()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -325,6 +343,11 @@ func on_owner_respawned() -> void:
 	refill_all_ammo()
 
 
+## Disparo externo invocado por `MobileAimAssist` (auto-fire inteligente).
+func trigger_external_fire() -> void:
+	_try_fire()
+
+
 func _try_fire() -> void:
 	if _equipped_weapon == null or _is_reloading or _cooldown > 0.0 or _is_owner_dead():
 		return
@@ -365,6 +388,9 @@ func _try_fire() -> void:
 
 	_spawn_ballistic_shot(_equipped_weapon)
 	_apply_shot_recoil_and_bloom(_equipped_weapon)
+	var im_h := get_node_or_null("/root/InputManager")
+	if im_h != null and bool(im_h.is_touch_mode):
+		im_h.call("trigger_haptic", 14, 0.35)
 
 
 func _try_reload() -> void:

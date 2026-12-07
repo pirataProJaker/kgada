@@ -1175,6 +1175,8 @@ func _rpc_spawn_peer_player(peer_id: int, p_name: String, team_id: int, pos: Vec
 		local_player = p
 		if is_instance_valid(_lobby_camera):
 			_lobby_camera.current = false
+			_lobby_camera.queue_free()
+			_lobby_camera = null
 		if p.camera != null:
 			p.camera.make_current()
 		_apply_starting_loadout(p, team_id)
@@ -1623,6 +1625,8 @@ func _spawn_local_solo_player(pname: String = "Tú (Alfa)", team_id: int = 1) ->
 	local_player = p
 	if is_instance_valid(_lobby_camera):
 		_lobby_camera.current = false
+		_lobby_camera.queue_free()
+		_lobby_camera = null
 	if p.camera != null:
 		p.camera.make_current()
 

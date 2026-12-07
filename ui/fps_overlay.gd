@@ -26,6 +26,31 @@ func _ready() -> void:
 	layer = 128
 	visible = enabled
 	_setup_ui()
+	var im := get_node_or_null("/root/InputManager")
+	if im != null:
+		if im.has_signal("input_mode_changed"):
+			im.connect("input_mode_changed", _on_input_mode_changed)
+		_on_input_mode_changed(bool(im.is_touch_mode))
+
+
+func _on_input_mode_changed(is_touch: bool) -> void:
+	var panel := get_node_or_null("FPSPanel") as Control
+	if is_touch:
+		# En Android/móvil ocultar el panel de debug grande por defecto (reactivable en ⚙)
+		# y bajar layer para no tapar nunca el menú rápido ni el editor táctil (layer 40)
+		layer = 12
+		enabled = false
+		if panel != null:
+			panel.offset_left = 12
+			panel.offset_top = 180
+			panel.scale = Vector2(0.72, 0.72)
+	else:
+		layer = 128
+		enabled = true
+		if panel != null:
+			panel.offset_left = 12
+			panel.offset_top = 12
+			panel.scale = Vector2.ONE
 
 
 func _setup_ui() -> void:

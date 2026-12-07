@@ -104,7 +104,7 @@ func _close() -> void:
 	log_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	if not get_tree().paused:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if InputManager.is_touch_mode else Input.MOUSE_MODE_CAPTURED
 
 	_refresh_visible_messages()
 

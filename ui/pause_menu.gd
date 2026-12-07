@@ -66,7 +66,7 @@ func resume_game() -> void:
 	main_panel.visible = false
 	settings_container.visible = false
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if InputManager.is_touch_mode else Input.MOUSE_MODE_CAPTURED
 
 
 func _open_settings() -> void:

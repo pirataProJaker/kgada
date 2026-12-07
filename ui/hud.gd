@@ -25,6 +25,9 @@ var _inventory_open := false
 
 
 const CombatHudScript = preload("res://ui/combat_hud.gd")
+const TouchControlsHudScript = preload("res://ui/touch_controls_hud.gd")
+
+var touch_hud: CanvasLayer = null
 
 
 func _ready() -> void:
@@ -34,6 +37,39 @@ func _ready() -> void:
 		var ch := CombatHudScript.new()
 		ch.name = "CombatHud"
 		add_child(ch)
+
+		touch_hud = TouchControlsHudScript.new()
+		touch_hud.name = "TouchControlsHud"
+		add_child(touch_hud)
+	if InputManager.has_signal("input_mode_changed"):
+		InputManager.input_mode_changed.connect(_on_input_mode_changed)
+	_apply_hotbar_scale(InputManager.is_touch_mode)
+
+
+func _on_input_mode_changed(is_touch: bool) -> void:
+	_apply_hotbar_scale(is_touch)
+
+
+func _apply_hotbar_scale(is_touch: bool) -> void:
+	var hb := get_node_or_null("Hotbar") as Control
+	if hb == null:
+		return
+	var slot_px := 44 if is_touch else SLOT_SIZE
+	for b_raw in _hotbar_slot_buttons:
+		var b := b_raw as Button
+		if is_instance_valid(b):
+			b.custom_minimum_size = Vector2(slot_px, slot_px)
+	hb.offset_top = -58.0 if is_touch else -76.0
+	hb.offset_bottom = -8.0 if is_touch else -12.0
+
+
+func is_inventory_open() -> bool:
+	return _inventory_open
+
+
+func toggle_inventory_from_touch() -> void:
+	if _inventory != null:
+		_toggle_inventory()
 
 
 func _process(_delta: float) -> void:
@@ -91,7 +127,7 @@ func _toggle_inventory() -> void:
 	if _inventory_open:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if InputManager.is_touch_mode else Input.MOUSE_MODE_CAPTURED
 		_return_cursor_to_inventory()
 
 
@@ -117,6 +153,7 @@ func _build_slots() -> void:
 		var button := _make_slot_button(i)
 		hotbar_slots_container.add_child(button)
 		_hotbar_slot_buttons.append(button)
+	_apply_hotbar_scale(InputManager.is_touch_mode)
 
 	inventory_grid.columns = _inventory.extra_columns
 	for i in _inventory.slots.size():
@@ -170,6 +207,12 @@ func _refresh_hotbar_selection() -> void:
 ## Interaccion tipo Minecraft: si el cursor esta vacio, levanta el
 ## contenido del slot; si ya tiene algo, lo intercambia con el slot.
 func _on_slot_pressed(index: int) -> void:
+	# En modo táctil con inventario cerrado, tocar el hotbar selecciona directamente el slot
+	if InputManager.is_touch_mode and not _inventory_open and index < _inventory.hotbar_size:
+		_inventory.select_hotbar_slot(index)
+		InputManager.trigger_haptic(10, 0.2)
+		return
+
 	var slot: Dictionary = _inventory.get_slot(index)
 
 	if _cursor_slot.definition == null:

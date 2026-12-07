@@ -50,6 +50,61 @@ func _ready() -> void:
 	_bm = get_node_or_null("/root/BallisticsManager")
 	if _bm != null and _bm.has_signal("hit_confirmed"):
 		_bm.hit_confirmed.connect(_on_hit_confirmed)
+	var im := get_node_or_null("/root/InputManager")
+	if im != null:
+		if im.has_signal("input_mode_changed"):
+			im.connect("input_mode_changed", _apply_panel_layout)
+		_apply_panel_layout(bool(im.is_touch_mode))
+
+
+func _apply_panel_layout(is_touch: bool) -> void:
+	if _vitals_panel == null or _weapon_panel == null:
+		return
+	if is_touch:
+		# En Android colocamos vida y munición en la parte superior para no chocar con joystick ni disparo
+		_vitals_panel.anchor_left = 0.0
+		_vitals_panel.anchor_right = 0.0
+		_vitals_panel.anchor_top = 0.0
+		_vitals_panel.anchor_bottom = 0.0
+		_vitals_panel.grow_horizontal = Control.GROW_DIRECTION_END
+		_vitals_panel.grow_vertical = Control.GROW_DIRECTION_END
+		_vitals_panel.offset_left = 12
+		_vitals_panel.offset_top = 86
+		_vitals_panel.offset_right = 216
+		_vitals_panel.offset_bottom = 162
+
+		_weapon_panel.anchor_left = 1.0
+		_weapon_panel.anchor_right = 1.0
+		_weapon_panel.anchor_top = 0.0
+		_weapon_panel.anchor_bottom = 0.0
+		_weapon_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_weapon_panel.grow_vertical = Control.GROW_DIRECTION_END
+		_weapon_panel.offset_left = -224
+		_weapon_panel.offset_top = 86
+		_weapon_panel.offset_right = -12
+		_weapon_panel.offset_bottom = 162
+	else:
+		_vitals_panel.anchor_left = 0.0
+		_vitals_panel.anchor_right = 0.0
+		_vitals_panel.anchor_top = 1.0
+		_vitals_panel.anchor_bottom = 1.0
+		_vitals_panel.grow_horizontal = Control.GROW_DIRECTION_END
+		_vitals_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_vitals_panel.offset_left = 18
+		_vitals_panel.offset_top = -102
+		_vitals_panel.offset_right = 246
+		_vitals_panel.offset_bottom = -16
+
+		_weapon_panel.anchor_left = 1.0
+		_weapon_panel.anchor_right = 1.0
+		_weapon_panel.anchor_top = 1.0
+		_weapon_panel.anchor_bottom = 1.0
+		_weapon_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_weapon_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_weapon_panel.offset_left = -256
+		_weapon_panel.offset_top = -102
+		_weapon_panel.offset_right = -18
+		_weapon_panel.offset_bottom = -16
 
 
 func _build_ui() -> void:
@@ -300,7 +355,9 @@ func _update_weapon_ui() -> void:
 				_lbl_weapon.text = str(sel.display_name)
 				_lbl_ammo.text = "x%d" % cnt
 				_lbl_ammo.add_theme_color_override("font_color", Color(0.55, 0.94, 0.66))
-				_lbl_mode.text = "[CLIC IZQ] %s" % str(sel.get("use_label"))
+				var im_c := get_node_or_null("/root/InputManager")
+				var hint_prefix := "[BOTÓN USAR]" if (im_c != null and bool(im_c.is_touch_mode)) else "[CLIC IZQ]"
+				_lbl_mode.text = "%s %s" % [hint_prefix, str(sel.get("use_label"))]
 				_reload_bar_bg.visible = false
 				return
 		_weapon_panel.visible = false
@@ -341,7 +398,9 @@ func _update_death_ui() -> void:
 	if t_left > 0.05:
 		_lbl_death_info.text = "Eliminado por %s — Reapareciendo en %.1f s..." % [cause, t_left]
 	else:
-		_lbl_death_info.text = "Eliminado por %s — Pulsa ESPACIO o R para reaparecer" % cause
+		var im_d := get_node_or_null("/root/InputManager")
+		var resp_hint := "Toca REAPARECER" if (im_d != null and bool(im_d.is_touch_mode)) else "Pulsa ESPACIO o R para reaparecer"
+		_lbl_death_info.text = "Eliminado por %s — %s" % [cause, resp_hint]
 
 
 func _draw() -> void:
@@ -358,17 +417,28 @@ func _draw() -> void:
 		draw_rect(Rect2(0, border, border, size.y - border * 2.0), col)
 		draw_rect(Rect2(size.x - border, border, border, size.y - border * 2.0), col)
 
-	# Retícula dinámica por dispersión (oculta si muerto o apuntando ADS)
-	if not _stats.is_dead and _wc != null and _wc.get_equipped_weapon() != null and not _wc.is_aiming():
-		var spread := _wc.get_current_spread_deg()
-		var gap := clampf(5.0 + spread * 9.5, 5.0, 56.0)
-		var tick_len := 7.0
-		var c := Color(0.96, 0.98, 0.95, 0.85)
-		draw_line(center + Vector2(-gap - tick_len, 0), center + Vector2(-gap, 0), c, 1.8)
-		draw_line(center + Vector2(gap, 0), center + Vector2(gap + tick_len, 0), c, 1.8)
-		draw_line(center + Vector2(0, -gap - tick_len), center + Vector2(0, -gap), c, 1.8)
-		draw_line(center + Vector2(0, gap), center + Vector2(0, gap + tick_len), c, 1.8)
-		draw_circle(center, 1.4, c)
+	# Retícula dinámica por dispersión (se tiñe al detectar enemigo con Aim Assist / Auto-Fire en móvil)
+	var im_r := get_node_or_null("/root/InputManager")
+	var touch_now := im_r != null and bool(im_r.is_touch_mode)
+	var locked_enemy := touch_now and bool(im_r.assist_target_locked)
+	var locked_head := locked_enemy and bool(im_r.assist_target_is_head)
+	var auto_firing := touch_now and bool(im_r.assist_auto_firing)
+	if not _stats.is_dead and _wc != null and _wc.get_equipped_weapon() != null:
+		if not _wc.is_aiming():
+			var spread := _wc.get_current_spread_deg()
+			var gap := clampf(5.0 + spread * 9.5, 5.0, 56.0)
+			var tick_len := 7.0
+			var c := Color(1.0, 0.84, 0.22, 0.96) if locked_head else (Color(1.0, 0.34, 0.24, 0.95) if locked_enemy else Color(0.96, 0.98, 0.95, 0.85))
+			draw_line(center + Vector2(-gap - tick_len, 0), center + Vector2(-gap, 0), c, 2.0 if locked_enemy else 1.8)
+			draw_line(center + Vector2(gap, 0), center + Vector2(gap + tick_len, 0), c, 2.0 if locked_enemy else 1.8)
+			draw_line(center + Vector2(0, -gap - tick_len), center + Vector2(0, -gap), c, 2.0 if locked_enemy else 1.8)
+			draw_line(center + Vector2(0, gap), center + Vector2(0, gap + tick_len), c, 2.0 if locked_enemy else 1.8)
+			draw_circle(center, 2.0 if locked_enemy else 1.4, c)
+			if auto_firing:
+				draw_arc(center, gap * 0.72, 0.0, TAU, 20, Color(1.0, 0.38, 0.24, 0.55), 1.4)
+		elif locked_enemy:
+			var ac := Color(1.0, 0.84, 0.22, 0.85) if locked_head else Color(1.0, 0.36, 0.26, 0.80)
+			draw_circle(center, 2.2, ac)
 
 	# Hitmarker en X
 	if _hitmarker_timer > 0.0:
